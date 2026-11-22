@@ -184,7 +184,7 @@ def actualizar_catalogo_centros(directorio_base: str = None) -> bool:
     return actualizar_catalogos_parquet(directorio_parquet=directorio_base)
 
 
-def rutina_diaria(dias_atras: int = 5, ruta_base_drive: str = None):
+def rutina_diaria(dias_atras: int = 2, ruta_base_drive: str = None):
     """
     Actividad rutinaria diaria:
     Descarga los reportes de SAP actualizando únicamente los últimos 'dias_atras' días (por defecto 5).
@@ -282,6 +282,51 @@ def rutina_diaria(dias_atras: int = 5, ruta_base_drive: str = None):
     print("\n" + "=" * 70)
     print(" RUTINA DE DESCARGAS FINALIZADA")
     print("=" * 70)
+
+
+def reprocesar_zsdmx249_rango(
+    fecha_limite_str: str = "2026-07-01",
+    ruta_base_drive: str = None,
+    actualizar_parquet: bool = True,
+) -> dict:
+    """
+    Re-descarga los archivos ZSDMX249 desde hoy hasta fecha_limite_str (inclusive, por defecto 2026-10-31)
+    forzando la sobreescritura con el filtro WADAT en SAP y actualiza 249.parquet.
+    """
+    if not ruta_base_drive:
+        ruta_base_drive = os.path.join(
+            os.path.expanduser("~"),
+            "Elementia S. A",
+            "kiosko logistica cem - Documentos",
+            str(datetime.now().year),
+        )
+
+    hoy_dt = datetime.now().date()
+    limite_dt = datetime.strptime(fecha_limite_str, "%Y-%m-%d").date()
+    dias_atras = max(0, (hoy_dt - limite_dt).days)
+
+    print("=" * 70)
+    print(f" REPROCESANDO ZSDMX249 (WADAT): {hoy_dt} -> {limite_dt} ({dias_atras} días atrás)")
+    print(f" Ruta Base Drive: {ruta_base_drive}")
+    print("=" * 70)
+
+    manager = DescargasManager()
+    res_249 = manager.zsdmx249_robot(
+        ruta_base_drive=ruta_base_drive,
+        dias_atras=dias_atras,
+        extension="xls",
+        forzar=True,
+    )
+    print(f"Resultado zsdmx249_robot:\n{json.dumps(res_249, indent=4, ensure_ascii=False)}")
+
+    res_pq = None
+    if actualizar_parquet:
+        from parquets import actualizar_parquet_zsdmx249
+        print("\n▶ Actualizando 249.parquet con los archivos recién descargados...")
+        res_pq = actualizar_parquet_zsdmx249()
+        print(f"Resultado actualizar_parquet_zsdmx249:\n{json.dumps(res_pq, indent=4, ensure_ascii=False)}")
+
+    return {"descarga_249": res_249, "parquet_249": res_pq}
 
 
 def analizar_fbl4n(mes_en_curso: str = None, ruta_parquet: str = None) -> dict:

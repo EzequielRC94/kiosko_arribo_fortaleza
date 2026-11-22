@@ -129,7 +129,7 @@ class DescargasManager:
         except Exception as e:
             raise Exception(f"Falla crítica en evaluación/descarga ZSDMX389: {e}")
 
-    def zsdmx249_robot(self, ruta_base_drive: str, dias_atras: int = 3, extension: str = "xls", limite_minutos: int = 10) -> dict:
+    def zsdmx249_robot(self, ruta_base_drive: str, dias_atras: int = 3, extension: str = "xls", limite_minutos: int = 10, forzar: bool = False) -> dict:
         """
         Recorre desde hoy hasta -dias_atras días para descargar la transacción ZSDMX249.
         - Si el archivo no existe en path_249, lo descarga.
@@ -160,7 +160,10 @@ class DescargasManager:
                 debe_descargar = False
                 motivo = ""
 
-                if not os.path.exists(ruta_archivo):
+                if forzar:
+                    debe_descargar = True
+                    motivo = "Descarga forzada"
+                elif not os.path.exists(ruta_archivo):
                     debe_descargar = True
                     motivo = "No existe el archivo"
                 else:

@@ -1770,8 +1770,8 @@ class SAPManager:
             session.findById("wnd[0]/usr/chkP_CBEM").selected = True
             session.findById("wnd[0]/usr/ctxtS_VKORG-LOW").text = org_vta
             session.findById("wnd[0]/usr/ctxtS_VSTEL-LOW").text = c_exp
-            session.findById("wnd[0]/usr/ctxtS_FKDAT-LOW").text = fch_in_sm_real
-            session.findById("wnd[0]/usr/ctxtS_FKDAT-HIGH").text = fch_fn_sm_real
+            session.findById("wnd[0]/usr/ctxtS_WADAT-LOW").text = fch_in_sm_real
+            session.findById("wnd[0]/usr/ctxtS_WADAT-HIGH").text = fch_fn_sm_real
 
             if lay_out:
                 session.findById("wnd[0]/usr/ctxtP_VARIAN").text = lay_out

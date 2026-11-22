@@ -33,6 +33,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 3,
                 "max_fulles": 1,
                 "peso_full": 2,
+                "modo_automatico": False,
             },
             {
                 "id_linea": "TULA_GRA_L2",
@@ -42,6 +43,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 6,
                 "max_fulles": 2,
                 "peso_full": 2,
+                "modo_automatico": False,
             },
             {
                 "id_linea": "TULA_ENV_L1",
@@ -51,6 +53,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 4,
                 "max_fulles": 3,
                 "peso_full": 1,
+                "modo_automatico": False,
             },
             {
                 "id_linea": "TULA_ENV_L2",
@@ -60,6 +63,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 4,
                 "max_fulles": 3,
                 "peso_full": 1,
+                "modo_automatico": False,
             },
         ],
     },
@@ -88,6 +92,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 6,
                 "max_fulles": 3,
                 "peso_full": 2,
+                "modo_automatico": False,
             },
             {
                 "id_linea": "PALMAR_ENV",
@@ -97,6 +102,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 6,
                 "max_fulles": 4,
                 "peso_full": 1,
+                "modo_automatico": False,
             },
         ],
     },
@@ -125,6 +131,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 6,
                 "max_fulles": 3,
                 "peso_full": 2,
+                "modo_automatico": False,
             },
             {
                 "id_linea": "PROGRESO_ENV",
@@ -134,6 +141,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 4,
                 "max_fulles": 2,
                 "peso_full": 2,
+                "modo_automatico": False,
             },
         ],
     },
@@ -162,6 +170,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 2,
                 "max_fulles": 1,
                 "peso_full": 2,
+                "modo_automatico": False,
             },
             {
                 "id_linea": "VITO_GRA_L2",
@@ -171,6 +180,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 1,
                 "max_fulles": 0,
                 "peso_full": 2,
+                "modo_automatico": False,
             },
             {
                 "id_linea": "VITO_ENV",
@@ -180,6 +190,7 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 2,
                 "max_fulles": 1,
                 "peso_full": 2,
+                "modo_automatico": False,
             },
         ],
     },
@@ -199,26 +210,6 @@ CATALOGO_PLANTAS = {
         },
         "pct_retirado": 0.50,
         "activo": True,
-        "capacidades_lineas": [
-            {
-                "id_linea": "PROGRESO_GRA",
-                "nombre": "Granel",
-                "gpo": "granel",
-                "ce": "MX76",
-                "capacidad_total": 6,
-                "max_fulles": 3,
-                "peso_full": 2,
-            },
-            {
-                "id_linea": "PROGRESO_ENV",
-                "nombre": "Envasado",
-                "gpo": "envasado",
-                "ce": "MX76",
-                "capacidad_total": 4,
-                "max_fulles": 2,
-                "peso_full": 2,
-            },
-        ],
     },
 
     # --- CENTROS NO ACTIVOS / OTROS CENTROS DE EXPEDICIÓN ---

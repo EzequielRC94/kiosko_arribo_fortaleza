@@ -161,6 +161,7 @@ CONFIG_249 = {
     "columnas_extra": [
         "material_familia",
         "material_nom_corto",
+        "1_fch_planificacion",
         "4_fch_fin_carga",
         "4_hr_fin_carga",
         "5_hr_despacho_exp",
@@ -196,7 +197,7 @@ CONFIG_249 = {
 
     "cols_int": [],
     "cols_float": ["ton", "peso_neto", "peso_bruto"],
-    "cols_date": ["fch_sm_real", "fch_creacion_entrega", "fch_cita_entrega", "4_fch_fin_carga"],
+    "cols_date": ["fch_sm_real", "fch_creacion_entrega", "fch_cita_entrega", "1_fch_planificacion", "4_fch_fin_carga"],
     "cols_time": ["4_hr_fin_carga", "5_hr_despacho_exp"],
 }
 
@@ -414,7 +415,8 @@ def _leer_archivo_sap_flexible(archivo: str, config: dict = None) -> pd.DataFram
     """
     filas_a_saltar = config.get("skiprows", 3) if config else 3
     df_raw = None
-    for sep in ["\t", ";", ","]:
+    sep_detectado = None
+    for sep in ["\t", "|", ";", ","]:
         for enc in ["utf-16", "latin-1", "utf-8"]:
             try:
                 df_raw = pd.read_csv(
@@ -428,6 +430,7 @@ def _leer_archivo_sap_flexible(archivo: str, config: dict = None) -> pd.DataFram
                     on_bad_lines="skip",
                 )
                 if len(df_raw.columns) > 3 and len(df_raw) > 1:
+                    sep_detectado = sep
                     break
             except Exception:
                 continue
@@ -458,6 +461,16 @@ def _leer_archivo_sap_flexible(archivo: str, config: dict = None) -> pd.DataFram
 
     df_temp.columns = columnas
     df_temp = df_temp.dropna(how="all").reset_index(drop=True)
+
+    # En archivos SAP delimitados por '|', eliminar filas divisorias ('----') y espacios extra
+    if sep_detectado == "|" and not df_temp.empty:
+        primera_c = df_temp.iloc[:, 0].fillna("").astype(str).str.strip()
+        es_linea_guiones = primera_c.str.match(r"^-+$", na=False)
+        df_temp = df_temp[~es_linea_guiones].copy()
+        for c in df_temp.columns:
+            df_temp[c] = df_temp[c].map(lambda v: v.strip() if isinstance(v, str) else v)
+        df_temp = df_temp.reset_index(drop=True)
+
     return df_temp
 
 
@@ -696,7 +709,8 @@ def enriquecer_249(df_249: pd.DataFrame = None) -> pd.DataFrame | dict:
 
             claves_249 = _normalizar_serie_transporte(df_249["transporte"])
 
-            for col_vt in ["4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]:
+            cols_vt16 = ["1_fch_planificacion", "4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]
+            for col_vt in cols_vt16:
                 if col_vt in df_vt16_sub.columns:
                     mapa_col = dict(zip(df_vt16_sub["_t_norm"], df_vt16_sub[col_vt]))
                     valores_vt = claves_249.map(mapa_col)
@@ -715,13 +729,13 @@ def enriquecer_249(df_249: pd.DataFrame = None) -> pd.DataFrame | dict:
             df_249["turno_salida"] = _calcular_turno_desde_hora(hr_efectiva)
             total_cruzados = int((df_249["turno_salida"] != "sin turno").sum())
         else:
-            for col_vt in ["4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]:
+            for col_vt in ["1_fch_planificacion", "4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]:
                 if col_vt not in df_249.columns:
                     df_249[col_vt] = None
             if "turno_salida" not in df_249.columns:
                 df_249["turno_salida"] = "sin turno"
     else:
-        for col_vt in ["4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]:
+        for col_vt in ["1_fch_planificacion", "4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]:
             if col_vt not in df_249.columns:
                 df_249[col_vt] = None
         if "turno_salida" not in df_249.columns:
@@ -1104,7 +1118,16 @@ def _actualizar_parquet_389_subtipo(
     mtime_str = datetime.fromtimestamp(os.path.getmtime(archivo_reciente)).strftime("%Y-%m-%d %H:%M:%S")
 
     memoria = _cargar_memoria_modificacion(archivo_log)
+    esquema_valido = False
     if not forzar and os.path.exists(archivo_parquet) and memoria.get(nom_base) == mtime_str:
+        try:
+            df_chk = pd.read_parquet(archivo_parquet, engine="fastparquet")
+            col_ancla_cfg = config.get("columna_ancla", "entrega")
+            esquema_valido = {col_ancla_cfg, "ton", "c_exp"}.issubset(set(df_chk.columns))
+        except Exception:
+            esquema_valido = False
+
+    if esquema_valido:
         print(f"ℹ️ [Parquet {cod_tx}] Sin cambios en el último archivo ({nom_base}). Parquet vigente.")
         return {
             "estatus": True,
@@ -1303,8 +1326,16 @@ def obtener_df_389(
     if not {"material_familia", "material_nom_corto", "aux_EG"}.issubset(set(df.columns)):
         df = enriquecer_389(df)
 
-    df["ton"] = pd.to_numeric(df.get("ton", 0.0), errors="coerce").fillna(0.0)
-    df["c_exp"] = df.get("c_exp", "").fillna("").astype(str).str.strip().str.upper()
+    df["ton"] = (
+        pd.to_numeric(df["ton"], errors="coerce").fillna(0.0)
+        if "ton" in df.columns
+        else pd.Series(0.0, index=df.index)
+    )
+    df["c_exp"] = (
+        df["c_exp"].fillna("").astype(str).str.strip().str.upper()
+        if "c_exp" in df.columns
+        else pd.Series("", index=df.index)
+    )
 
     if codigos_planta:
         cods_upper = [str(c).strip().upper() for c in codigos_planta if str(c).strip()]
@@ -1428,8 +1459,15 @@ def obtener_tablero_389_en_proceso(
 
         lista_tablero.append({
             "remision": _val_str(entrega),
+            "pedido": _val_str(row_cab.get("pedido", "")).replace(".0", ""),
             "c_exp": c_exp,
+            "clte_solicitante": _val_str(row_cab.get("clte_solicitante", "")),
+            "clte_solic_num": _val_str(row_cab.get("clte_solic_num", "")).replace(".0", ""),
             "destinatario_nom": destinatario_nom,
+            "clte_dest_num": _val_str(row_cab.get("clte_dest_num", "")).replace(".0", ""),
+            "poblacion_destino": _val_str(row_cab.get("poblacion_destino", "")),
+            "txt_cabecera": _val_str(row_cab.get("txt_cabecera", "")),
+            "ej_comercial_nom": _val_str(row_cab.get("ej_comercial_nom", "")),
             "modalidad": modalidad,
             "material": material_combinado,
             "gpo_material": x_gpo_material,
@@ -1440,6 +1478,8 @@ def obtener_tablero_389_en_proceso(
             "transporte": transporte_str,
             "fch_planif": fch_planif,
             "estatus_transporte": estatus_transp,
+            "1_fch_planificacion": _val_str(row_cab.get("1_fch_planificacion", "")),
+            "1_hr_planificacion": hr_1,
             "2_fch_bascula_entrada": fch_basc,
             "2_hr_bascula_entrada": _val_str(row_cab.get("2_hr_bascula_entrada", "")),
             "3_fch_inicio_carga": fch_ini_carga,
@@ -1502,12 +1542,20 @@ def obtener_df_249(codigos_planta: list = None, fecha_sm: str = None) -> pd.Data
         return df
 
     # Garantizar en memoria el enriquecimiento con catálogo y VT16 si faltara alguna columna
-    cols_requeridas = {"material_familia", "material_nom_corto", "turno_salida", "modalidad"}
+    cols_requeridas = {"material_familia", "material_nom_corto", "turno_salida", "modalidad", "1_fch_planificacion"}
     if not cols_requeridas.issubset(set(df.columns)):
         df = enriquecer_249(df)
 
-    df["ton"] = pd.to_numeric(df.get("ton", 0.0), errors="coerce").fillna(0.0)
-    df["c_exp"] = df.get("c_exp", "").fillna("").astype(str).str.strip().str.upper()
+    df["ton"] = (
+        pd.to_numeric(df["ton"], errors="coerce").fillna(0.0)
+        if "ton" in df.columns
+        else pd.Series(0.0, index=df.index)
+    )
+    df["c_exp"] = (
+        df["c_exp"].fillna("").astype(str).str.strip().str.upper()
+        if "c_exp" in df.columns
+        else pd.Series("", index=df.index)
+    )
 
     if codigos_planta:
         cods_upper = [str(c).strip().upper() for c in codigos_planta if str(c).strip()]
