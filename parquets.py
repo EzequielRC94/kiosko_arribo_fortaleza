@@ -23,6 +23,7 @@ CONFIG_389 = {
         "material_familia",
         "material_nom_corto",
         "aux_EG",
+        "estatus_bascula",
     ],
     "columnas_fijas": [
         "clase_expedicion",        # 1. Ex / Clase de expedición
@@ -987,9 +988,57 @@ def actualizar_parquet_transaccion(transaccion: str, config: dict = None) -> dic
         return {"estatus": False, "msg": str(e)}
 
 
+def normalizar_estatus_bascula_tablero(texto_estatus: str = "", aux_eg: int = 0) -> str:
+    """
+    Determina y normaliza la etiqueta de estatus operativo para 'estatus_bascula'
+    y el tablero de sala de espera usando CATALOGO_ESTATUS_BASCULA:
+      - aux_EG >= 2 prevalece sobre textos previos ('01 llamado' / '01 EN ESPERA'):
+          2 -> '02_Ingresando...'
+          3 -> '03_Cargando...'
+          4 -> '04_Cargado'
+          5 -> '05_Despachado'
+      - aux_EG < 2:
+          si texto_estatus indica llamado -> '01_02_Llamado'
+          si texto_estatus indica etapas posteriores -> etiqueta correspondiente
+          en caso contrario -> '01_En Espera'
+    """
+    from catalogos import CATALOGO_ESTATUS_BASCULA, MAPA_AUX_EG_ESTATUS_TABLERO
+
+    try:
+        aux_eg_entero = 0 if aux_eg is None or pd.isna(aux_eg) else int(aux_eg)
+    except (TypeError, ValueError):
+        aux_eg_entero = 0
+
+    if aux_eg_entero >= 2:
+        return MAPA_AUX_EG_ESTATUS_TABLERO.get(
+            aux_eg_entero,
+            CATALOGO_ESTATUS_BASCULA["estatus_1"]["texto_tablero"],
+        )
+
+    texto_limpio = "" if texto_estatus is None or pd.isna(texto_estatus) else str(texto_estatus).strip()
+    texto_lower = texto_limpio.lower()
+
+    if not texto_limpio or texto_limpio.upper() == "X" or texto_lower in ("nan", "none", "null", "nat"):
+        return CATALOGO_ESTATUS_BASCULA["estatus_1"]["texto_tablero"]
+
+    if "llamado" in texto_lower or texto_lower.startswith("01_02"):
+        return CATALOGO_ESTATUS_BASCULA["estatus_1_2"]["texto_tablero"]
+    if "cargado" in texto_lower or texto_lower.startswith("04_") or texto_lower.startswith("04 "):
+        return CATALOGO_ESTATUS_BASCULA["estatus_4"]["texto_tablero"]
+    if "cargando" in texto_lower or texto_lower.startswith("03_") or texto_lower.startswith("03 "):
+        return CATALOGO_ESTATUS_BASCULA["estatus_3"]["texto_tablero"]
+    if "ingresando" in texto_lower or texto_lower.startswith("02_") or texto_lower.startswith("02 "):
+        return CATALOGO_ESTATUS_BASCULA["estatus_2"]["texto_tablero"]
+    if "despachado" in texto_lower or texto_lower.startswith("05_") or texto_lower.startswith("05 "):
+        return CATALOGO_ESTATUS_BASCULA["estatus_5"]["texto_tablero"]
+
+    return CATALOGO_ESTATUS_BASCULA["estatus_1"]["texto_tablero"]
+
+
 def enriquecer_389(df_389: pd.DataFrame) -> pd.DataFrame:
     """
-    Enriquece el DataFrame de ZSDMX389 con CATALOGO_MATERIALES y calcula 'aux_EG':
+    Enriquece el DataFrame de ZSDMX389 con CATALOGO_MATERIALES, calcula 'aux_EG'
+    y genera 'estatus_bascula' normalizado desde CATALOGO_ESTATUS_BASCULA:
     1. Genera 'material_familia': cruza 'material_cod' con CATALOGO_MATERIALES['grupo']
        y usa 'gpo_mat' (F06 = envasado, F07 = granel) como respaldo.
     2. Genera 'material_nom_corto': cruza 'material_cod' con CATALOGO_MATERIALES['desc_nom_corto']
@@ -1000,6 +1049,8 @@ def enriquecer_389(df_389: pd.DataFrame) -> pd.DataFrame:
        - 2_fch_bascula_entrada (con datos) -> 2
        - 3_fch_inicio_carga (con datos) -> 3
        - 4_fch_fin_carga (con datos) -> 4
+    4. Genera 'estatus_bascula' combinando 'texto_adic_3' y 'aux_EG' con las
+       etiquetas oficiales de CATALOGO_ESTATUS_BASCULA para tablero.
     """
     if df_389 is None or df_389.empty:
         return df_389
@@ -1053,6 +1104,16 @@ def enriquecer_389(df_389: pd.DataFrame) -> pd.DataFrame:
     aux_eg = aux_eg.mask(_tiene_fecha("3_fch_inicio_carga"), 3)
     aux_eg = aux_eg.mask(_tiene_fecha("4_fch_fin_carga"), 4)
     df_389["aux_EG"] = aux_eg
+
+    serie_texto_adic_3 = (
+        df_389["texto_adic_3"].fillna("").astype(str)
+        if "texto_adic_3" in df_389.columns
+        else pd.Series("", index=df_389.index)
+    )
+    df_389["estatus_bascula"] = [
+        normalizar_estatus_bascula_tablero(texto_estatus=texto_valor, aux_eg=aux_valor)
+        for texto_valor, aux_valor in zip(serie_texto_adic_3.tolist(), aux_eg.tolist())
+    ]
 
     return df_389
 
@@ -1323,7 +1384,7 @@ def obtener_df_389(
     if df.empty:
         return df
 
-    if not {"material_familia", "material_nom_corto", "aux_EG"}.issubset(set(df.columns)):
+    if not {"material_familia", "material_nom_corto", "aux_EG", "estatus_bascula"}.issubset(set(df.columns)):
         df = enriquecer_389(df)
 
     df["ton"] = (
@@ -1448,14 +1509,20 @@ def obtener_tablero_389_en_proceso(
             texto_llamado_base in texto_adic_3.lower() or "llamado" in texto_adic_3.lower()
         )
 
-        # Si texto_adic_3 es vacío/"X", o si ya avanzó a ingreso/carga (aux_EG >= 2) tras ser llamado,
-        # calculamos el estatus con aux_EG para no quedar pegado en "01 llamado".
-        if not texto_adic_3 or texto_adic_3.upper() == "X" or (es_llamado and aux_eg_int >= 2):
+        # Si texto_adic_3 es vacío/"X"/"01 EN ESPERA", o si ya avanzó a ingreso/carga (aux_EG >= 2) tras ser llamado,
+        # calculamos el estatus con aux_EG para no quedar pegado en "01 llamado" o "01 en espera".
+        es_espera_manual = texto_adic_3.upper() in ("", "X", "01 EN ESPERA") or "en espera" in texto_adic_3.lower()
+        if es_espera_manual or (es_llamado and aux_eg_int >= 2) or aux_eg_int >= 2:
             estatus_op = MAPA_AUX_EG_ESTATUS.get(
                 aux_eg_int, CATALOGO_ESTATUS_BASCULA["estatus_1"]["texto"]
             )
         else:
             estatus_op = texto_adic_3
+
+        estatus_bascula_tablero = normalizar_estatus_bascula_tablero(
+            texto_estatus=_val_str(row_cab.get("estatus_bascula", "")) or texto_adic_3,
+            aux_eg=aux_eg_int,
+        )
 
         lista_tablero.append({
             "remision": _val_str(entrega),
@@ -1487,6 +1554,7 @@ def obtener_tablero_389_en_proceso(
             "4_fch_fin_carga": fch_fin_carga,
             "4_hr_fin_carga": _val_str(row_cab.get("4_hr_fin_carga", "")),
             "estatus": estatus_op,
+            "estatus_bascula": estatus_bascula_tablero,
             "turno": texto_adic_1,
         })
 
@@ -1566,6 +1634,96 @@ def obtener_df_249(codigos_planta: list = None, fecha_sm: str = None) -> pd.Data
         df = df[df["fch_sm_real"].fillna("").astype(str).str.strip() == str(fecha_sm).strip()].copy()
 
     return df.reset_index(drop=True)
+
+
+def calcular_unidades_por_hora_249(
+    codigos_planta: list,
+    capacidades_lineas: list,
+    fecha_sm: str = None,
+    ahora: datetime = None,
+) -> dict:
+    """
+    Calcula las unidades únicas salidas por hora desde '249.parquet' para cada línea
+    de carga configurada en CATALOGO_PLANTAS ('capacidades_lineas'), filtrando por
+    centro de expedición ('ce') y familia de material ('gpo').
+
+    Retorna un diccionario indexado por 'id_linea' (o 'nombre' si no existe id_linea):
+        {
+            id_linea: {
+                "id_linea": str,
+                "nombre": str,
+                "ce": str,
+                "gpo": str,
+                "unidades_salidas": int,
+                "horas_transcurridas": float,
+                "unidades_por_hora": float,
+            }
+        }
+    """
+    fecha_actual = ahora or datetime.now()
+    fecha_consulta = str(fecha_sm or fecha_actual.strftime("%Y-%m-%d")).strip()
+
+    if fecha_consulta == fecha_actual.strftime("%Y-%m-%d"):
+        horas_transcurridas = max(1.0, fecha_actual.hour + (fecha_actual.minute / 60.0))
+    else:
+        horas_transcurridas = 24.0
+
+    df_salidas_249 = obtener_df_249(codigos_planta=codigos_planta, fecha_sm=fecha_consulta)
+    resultados_por_linea = {}
+
+    if not df_salidas_249.empty:
+        serie_transporte = (
+            _normalizar_serie_transporte(df_salidas_249["transporte"])
+            if "transporte" in df_salidas_249.columns
+            else pd.Series("", index=df_salidas_249.index)
+        )
+        serie_entrega = (
+            _normalizar_serie_transporte(df_salidas_249["entrega"])
+            if "entrega" in df_salidas_249.columns
+            else pd.Series("", index=df_salidas_249.index)
+        )
+        df_salidas_249 = df_salidas_249.copy()
+        df_salidas_249["_clave_unidad_unica"] = serie_transporte.where(
+            serie_transporte != "",
+            "REM_" + serie_entrega,
+        )
+        df_salidas_249["_c_exp_norm"] = df_salidas_249["c_exp"].fillna("").astype(str).str.strip().str.upper()
+        df_salidas_249["_familia_norm"] = (
+            df_salidas_249["material_familia"].fillna("").astype(str).str.strip().str.lower()
+            if "material_familia" in df_salidas_249.columns
+            else pd.Series("", index=df_salidas_249.index)
+        )
+
+    for configuracion_linea in (capacidades_lineas or []):
+        id_linea = str(configuracion_linea.get("id_linea") or configuracion_linea.get("nombre") or "").strip()
+        nombre_linea = str(configuracion_linea.get("nombre", id_linea)).strip()
+        centro_linea = str(configuracion_linea.get("ce", "")).strip().upper()
+        grupo_linea = str(configuracion_linea.get("gpo", "")).strip().lower()
+
+        unidades_salidas = 0
+        if not df_salidas_249.empty:
+            mascara_linea = pd.Series(True, index=df_salidas_249.index)
+            if centro_linea:
+                mascara_linea = mascara_linea & (df_salidas_249["_c_exp_norm"] == centro_linea)
+            if grupo_linea:
+                mascara_linea = mascara_linea & (df_salidas_249["_familia_norm"] == grupo_linea)
+
+            df_linea = df_salidas_249[mascara_linea]
+            if not df_linea.empty:
+                unidades_salidas = int(df_linea["_clave_unidad_unica"].nunique())
+
+        unidades_por_hora = round(unidades_salidas / horas_transcurridas, 1) if unidades_salidas > 0 else 0.0
+        resultados_por_linea[id_linea] = {
+            "id_linea": id_linea,
+            "nombre": nombre_linea,
+            "ce": centro_linea,
+            "gpo": grupo_linea,
+            "unidades_salidas": unidades_salidas,
+            "horas_transcurridas": horas_transcurridas,
+            "unidades_por_hora": unidades_por_hora,
+        }
+
+    return resultados_por_linea
 
 
 def obtener_oferta_plantas(ruta_base_drive: str = None, limite_minutos: int = 999) -> dict:

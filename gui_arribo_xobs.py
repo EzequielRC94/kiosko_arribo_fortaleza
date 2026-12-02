@@ -1,4 +1,4 @@
-# gui_arribo.py
+# gui_arribo_xobs.py
 import sys
 import os
 import ctypes

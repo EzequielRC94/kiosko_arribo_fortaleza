@@ -67,6 +67,22 @@ class SAPManager:
         # Inicializar el emisor de señales
         self.emitter = SignalEmitter()
 
+    @staticmethod
+    def _respuesta_bapiret(
+        success: bool,
+        message: str = "",
+        data: dict = None,
+        msg_type: str = None,
+    ) -> dict:
+        """Construye una respuesta estándar estilo BAPIRET2 para SAPManager."""
+        tipo = msg_type if msg_type in ("S", "W", "E") else ("S" if success else "E")
+        return {
+            "type": tipo,
+            "success": bool(success),
+            "message": str(message or ""),
+            "data": data if isinstance(data, dict) else {},
+        }
+
     # ==========================================================================
     # MODO TÚNEL Y FILA VIRTUAL DE EJECUCIÓN SAP
     # ==========================================================================
@@ -373,13 +389,19 @@ class SAPManager:
     # Extraer Datos de Remisión
     # ==============================================================================
     @tunel_sap("VL03N: Extraer Datos Remisión")
-    def extraer_datos_remision(self, num_remision: str) -> Optional[dict]:
+    def extraer_datos_remision(self, num_remision: str) -> dict:
         """
         Traducción de Extraer datos de remision SAP GUI Scripting.
+        Retorna diccionario estándar estilo BAPIRET2 con `data.remision`.
         """
         session = self.obtener_sesion()
         if not session:
-            raise Exception("No hay sesión abierta en SAP.")
+            return self._respuesta_bapiret(
+                success=False,
+                message="No hay sesión abierta en SAP.",
+                data={"remision": None, "es_error_negocio": False, "error_tecnico": "No hay sesión abierta en SAP."},
+                msg_type="E",
+            )
         
         try:
             self.emitter.keep_alive_signal.emit("Conexión con SAP correcta, trabajando...", "blue")
@@ -612,8 +634,7 @@ class SAPManager:
                     break
 
             print(f"✅ Informacion extraida correctamente")
-            return {
-
+            datos_remision = {
                 "remision": num_remision,
 
                 "cliente_num": cliente_num,
@@ -638,14 +659,29 @@ class SAPManager:
                 "st_salida_merc": st_salida_merc,
                 "st_factura": st_factura
             }
+            return self._respuesta_bapiret(
+                success=True,
+                message=f"Datos de remisión {num_remision} extraídos desde SAP.",
+                data={"remision": datos_remision},
+                msg_type="S",
+            )
 
         except SAPError as e:
-            # Reenviamos errores de negocio (pantalla roja)
-            raise e
+            return self._respuesta_bapiret(
+                success=False,
+                message=str(e),
+                data={"remision": None, "error_sap": str(e), "es_error_negocio": True},
+                msg_type="E",
+            )
         except Exception as e:
-            # Envolvemos errores técnicos inesperados
             print(f"Error técnico detallado: {e}") # Para ver en consola
-            raise Exception(f"Error técnico en SAP: {str(e)}")
+            msg_tecnico = f"Error técnico en SAP: {str(e)}"
+            return self._respuesta_bapiret(
+                success=False,
+                message=msg_tecnico,
+                data={"remision": None, "error_tecnico": msg_tecnico, "es_error_negocio": False},
+                msg_type="E",
+            )
 
     # Folios de bascula
     # ==============================================================================
@@ -708,11 +744,38 @@ class SAPManager:
     # ==============================================================================
     @tunel_sap("ZSDMX1270/1109: Crear Folio Báscula")
     def crear_folio_bascula(self, remisiones: list, centro_expedicion: str, 
-                            tipo_remision: str, operador: str, placas: str, modalidad: str) -> str:
+                            tipo_remision: str, operador: str, placas: str, modalidad: str) -> dict:
         """
         Crea el folio de báscula en ZSDMX1270 o ZSDMX1109.
-        Retorna: Folio de bascula.
+        Retorna diccionario estándar estilo BAPIRET2 con `data.folio_bascula`.
         """
+        try:
+            return self._crear_folio_bascula_sap(
+                remisiones=remisiones,
+                centro_expedicion=centro_expedicion,
+                tipo_remision=tipo_remision,
+                operador=operador,
+                placas=placas,
+                modalidad=modalidad,
+            )
+        except SAPError as e:
+            es_sin_sesion = "sin sesión" in str(e).lower() or "no hay sesión" in str(e).lower()
+            return self._respuesta_bapiret(
+                success=False,
+                message=str(e),
+                data={"folio_bascula": "", "es_error_conexion": es_sin_sesion, "es_error_negocio": not es_sin_sesion},
+                msg_type="E",
+            )
+        except Exception as e:
+            return self._respuesta_bapiret(
+                success=False,
+                message=f"Error técnico creando folio de báscula en SAP: {e}",
+                data={"folio_bascula": "", "es_error_conexion": True, "es_error_negocio": False},
+                msg_type="E",
+            )
+
+    def _crear_folio_bascula_sap(self, remisiones: list, centro_expedicion: str, 
+                                 tipo_remision: str, operador: str, placas: str, modalidad: str) -> dict:
         session = self.obtener_sesion()
         if not session: raise SAPError("Sin sesión SAP.")
         
@@ -865,8 +928,17 @@ class SAPManager:
                 except Exception as e:
                     print(f"⚠️ Error al reprocesar {i}: {e}")
                     break
-        print(f"✅ Folio de Bascula Creado Exitosamente")
-        return folio_txt
+        folio_limpio = str(folio_txt or "").strip()
+        if not folio_limpio:
+            raise SAPError("No se generó el folio de báscula (VG_CONTROL vacío).")
+
+        print(f"✅ Folio de Bascula Creado Exitosamente: {folio_limpio}")
+        return self._respuesta_bapiret(
+            success=True,
+            message=f"Folio de báscula creado exitosamente: {folio_limpio}",
+            data={"folio_bascula": folio_limpio},
+            msg_type="S",
+        )
     
     def _zsd_buscar_operador(self, session, nombre_operador_kiosco: str, modalidad: str) -> bool:
         """
@@ -969,11 +1041,53 @@ class SAPManager:
     def crear_transporte(self, remisiones: list, centro_expedicion: str, 
                          modalidad: str, operador: str, placas: str, 
                          clase_expedicion_f: str, fecha_checklist: str = "",
-                         turno: str = "") -> str:
+                         turno: str = "", folio_bascula: str = "") -> dict:
         """
         Crea el número de transporte en la transacción VT01N.
-        Retorna: El número de transporte creado (str).
+        Retorna diccionario estándar estilo BAPIRET2 con `data.transporte`.
         """
+        try:
+            return self._crear_transporte_sap(
+                remisiones=remisiones,
+                centro_expedicion=centro_expedicion,
+                modalidad=modalidad,
+                operador=operador,
+                placas=placas,
+                clase_expedicion_f=clase_expedicion_f,
+                fecha_checklist=fecha_checklist,
+                turno=turno,
+                folio_bascula=folio_bascula,
+            )
+        except SAPError as e:
+            es_sin_sesion = "sin sesión" in str(e).lower() or "no hay sesión" in str(e).lower()
+            return self._respuesta_bapiret(
+                success=False,
+                message=str(e),
+                data={
+                    "transporte": "",
+                    "folio_bascula": folio_bascula,
+                    "es_error_conexion": es_sin_sesion,
+                    "es_error_negocio": not es_sin_sesion,
+                },
+                msg_type="E",
+            )
+        except Exception as e:
+            return self._respuesta_bapiret(
+                success=False,
+                message=f"Error técnico creando transporte en SAP (VT01N): {e}",
+                data={
+                    "transporte": "",
+                    "folio_bascula": folio_bascula,
+                    "es_error_conexion": True,
+                    "es_error_negocio": False,
+                },
+                msg_type="E",
+            )
+
+    def _crear_transporte_sap(self, remisiones: list, centro_expedicion: str, 
+                              modalidad: str, operador: str, placas: str, 
+                              clase_expedicion_f: str, fecha_checklist: str = "",
+                              turno: str = "", folio_bascula: str = "") -> dict:
         session = self.obtener_sesion()
         if not session: raise SAPError("Sin sesión SAP.")
 
@@ -1142,9 +1256,16 @@ class SAPManager:
         # Extract number
         match = re.search(r'\d+', mensaje_final)
         if match:
-             no_transporte = match.group(0)
+             no_transporte = str(match.group(0)).strip()
+             if not no_transporte.startswith("48"):
+                 raise SAPError(f"Transporte inválido generado por SAP: {no_transporte} ({mensaje_final})")
              print(f"✅ TRANSPORTE CREADO EXITOSAMENTE: {no_transporte}")
-             return no_transporte
+             return self._respuesta_bapiret(
+                 success=True,
+                 message=f"Transporte creado exitosamente: {no_transporte}",
+                 data={"transporte": no_transporte, "folio_bascula": folio_bascula},
+                 msg_type="S",
+             )
         else:
              raise SAPError(f"Error al guardar transporte: {mensaje_final}")
 

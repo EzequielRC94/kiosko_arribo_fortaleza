@@ -33,7 +33,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 3,
                 "max_fulles": 1,
                 "peso_full": 2,
-                "modo_automatico": False,
             },
             {
                 "id_linea": "TULA_GRA_L2",
@@ -43,7 +42,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 6,
                 "max_fulles": 2,
                 "peso_full": 2,
-                "modo_automatico": False,
             },
             {
                 "id_linea": "TULA_ENV_L1",
@@ -53,7 +51,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 4,
                 "max_fulles": 3,
                 "peso_full": 1,
-                "modo_automatico": False,
             },
             {
                 "id_linea": "TULA_ENV_L2",
@@ -63,7 +60,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 4,
                 "max_fulles": 3,
                 "peso_full": 1,
-                "modo_automatico": False,
             },
         ],
     },
@@ -92,7 +88,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 6,
                 "max_fulles": 3,
                 "peso_full": 2,
-                "modo_automatico": False,
             },
             {
                 "id_linea": "PALMAR_ENV",
@@ -102,7 +97,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 6,
                 "max_fulles": 4,
                 "peso_full": 1,
-                "modo_automatico": False,
             },
         ],
     },
@@ -131,7 +125,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 6,
                 "max_fulles": 3,
                 "peso_full": 2,
-                "modo_automatico": False,
             },
             {
                 "id_linea": "PROGRESO_ENV",
@@ -141,7 +134,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 4,
                 "max_fulles": 2,
                 "peso_full": 2,
-                "modo_automatico": False,
             },
         ],
     },
@@ -170,7 +162,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 2,
                 "max_fulles": 1,
                 "peso_full": 2,
-                "modo_automatico": False,
             },
             {
                 "id_linea": "VITO_GRA_L2",
@@ -180,7 +171,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 1,
                 "max_fulles": 0,
                 "peso_full": 2,
-                "modo_automatico": False,
             },
             {
                 "id_linea": "VITO_ENV",
@@ -190,7 +180,6 @@ CATALOGO_PLANTAS = {
                 "capacidad_total": 2,
                 "max_fulles": 1,
                 "peso_full": 2,
-                "modo_automatico": False,
             },
         ],
     },
@@ -363,33 +352,57 @@ CATALOGO_ESTATUS_BASCULA = {
         "texto": "01 en espera",
         "bg": "#E8F5E9",
         "fg": "#1B5E20",
+        "texto_tablero": "01_En Espera",
+        "bg_tablero": "#FB923C",
+        "fg_tablero": "#431407",
+        "orden_tablero": 5,
     },
 
     "estatus_1_2": {
         "texto": "01 llamado",
         "bg": "#DAF8DD",
         "fg": "#1B5E20",
-        },
+        "texto_tablero": "01_02_Llamado",
+        "bg_tablero": "#BEF264",
+        "fg_tablero": "#365314",
+        "orden_tablero": 4,
+    },
 
     "estatus_2": {
         "texto": "02 ingresando...",
         "bg": "#C8EBC8",
         "fg": "#000000",
+        "texto_tablero": "02_Ingresando...",
+        "bg_tablero": "#DCFCE7",
+        "fg_tablero": "#14532D",
+        "orden_tablero": 3,
     },
     "estatus_3": {
         "texto": "03 cargando...",
         "bg": "#81C784",
         "fg": "#000000",
+        "texto_tablero": "03_Cargando...",
+        "bg_tablero": "#81C784",
+        "fg_tablero": "#052E16",
+        "orden_tablero": 2,
     },
     "estatus_4": {
         "texto": "04 cargado",
         "bg": "#2E7D32",
         "fg": "#FFFFFF",
+        "texto_tablero": "04_Cargado",
+        "bg_tablero": "#1B5E20",
+        "fg_tablero": "#FFFFFF",
+        "orden_tablero": 1,
     },
     "estatus_5": {
         "texto": "05 despachado",
         "bg": "#1B5E20",
         "fg": "#FFFFFF",
+        "texto_tablero": "05_Despachado",
+        "bg_tablero": "#0F172A",
+        "fg_tablero": "#FFFFFF",
+        "orden_tablero": 0,
     },
 }
 
@@ -400,6 +413,15 @@ MAPA_AUX_EG_ESTATUS = {
     3: CATALOGO_ESTATUS_BASCULA["estatus_3"]["texto"],
     4: CATALOGO_ESTATUS_BASCULA["estatus_4"]["texto"],
     5: CATALOGO_ESTATUS_BASCULA["estatus_5"]["texto"],
+}
+
+MAPA_AUX_EG_ESTATUS_TABLERO = {
+    0: CATALOGO_ESTATUS_BASCULA["estatus_1"]["texto_tablero"],
+    1: CATALOGO_ESTATUS_BASCULA["estatus_1"]["texto_tablero"],
+    2: CATALOGO_ESTATUS_BASCULA["estatus_2"]["texto_tablero"],
+    3: CATALOGO_ESTATUS_BASCULA["estatus_3"]["texto_tablero"],
+    4: CATALOGO_ESTATUS_BASCULA["estatus_4"]["texto_tablero"],
+    5: CATALOGO_ESTATUS_BASCULA["estatus_5"]["texto_tablero"],
 }
 
 # ==============================================================================

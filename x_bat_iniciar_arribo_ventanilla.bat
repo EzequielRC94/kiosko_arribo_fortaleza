@@ -1,38 +1,38 @@
 @echo off
-title Lanzador Universal Kiosko
+title Lanzador Universal Arribo Ventanilla
 
 :: 1. Obtenemos la ruta de la carpeta donde vive este archivo .bat (carpeta "app" en la nube)
 :: Quitamos la barra invertida final para que robocopy no escape las comillas
 set "RUTA_APP=%~dp0"
 if "%RUTA_APP:~-1%"=="\" set "RUTA_APP=%RUTA_APP:~0,-1%"
 
-set "ORIGEN=%RUTA_APP%\gui_arribo"
-set "DESTINO=C:\kiosko_local\gui_arribo"
+set "ORIGEN=%RUTA_APP%\gui_arribo_ventanilla"
+set "DESTINO=C:\kiosko_local\gui_arribo_ventanilla"
 
 echo ===================================================
-echo   Iniciando y actualizando Kiosko de Auto Arribo
+echo   Iniciando y actualizando GUI Arribo Ventanilla
 echo ===================================================
 echo Origen nube:  %ORIGEN%
 echo Destino PC:   %DESTINO%
 echo.
 
-:: 2. Validar que la carpeta gui_arribo exista junto a este .bat
-if not exist "%ORIGEN%\gui_arribo.exe" (
+:: 2. Validar que la carpeta gui_arribo_ventanilla exista junto a este .bat
+if not exist "%ORIGEN%\gui_arribo_ventanilla.exe" (
     echo [ERROR] No se encontro la aplicacion en:
-    echo         %ORIGEN%\gui_arribo.exe
-    echo Verifica que hayas copiado la carpeta "gui_arribo" completa dentro de "app".
+    echo         %ORIGEN%\gui_arribo_ventanilla.exe
+    echo Verifica que hayas copiado la carpeta "gui_arribo_ventanilla" completa dentro de "app".
     pause
     exit /b 1
 )
 
 :: 3. Cerrar cualquier instancia previa abierta para evitar bloqueo de archivos al actualizar
-taskkill /F /IM gui_arribo.exe >nul 2>&1
+taskkill /F /IM gui_arribo_ventanilla.exe >nul 2>&1
 
 :: 4. Crear carpeta local si no existe
 if not exist "%DESTINO%" mkdir "%DESTINO%"
 
-:: 5. Sincronizar solo archivos nuevos o modificados desde la nube hacia la PC local
-::    /MIR mantiene espejo exacto (actualiza nuevos y borra obsoletos)
+:: 5. Sincronizar carpeta completa (--onedir: .exe + _internal) desde la nube hacia la PC local
+::    /MIR mantiene espejo exacto (copia nuevos/modificados y borra obsoletos)
 ::    /R:2 /W:2 evita quedarse colgado si un archivo esta temporalmente ocupado
 echo Sincronizando ultima version a local...
 robocopy "%ORIGEN%" "%DESTINO%" /MIR /R:2 /W:2 /NFL /NDL /NJH /NJS /NC /NS
@@ -41,7 +41,7 @@ robocopy "%ORIGEN%" "%DESTINO%" /MIR /R:2 /W:2 /NFL /NDL /NJH /NJS /NC /NS
 if %errorlevel% GEQ 8 (
     echo.
     echo [ADVERTENCIA] Hubo un problema al sincronizar desde la nube ^(codigo %errorlevel%^).
-    if exist "%DESTINO%\gui_arribo.exe" (
+    if exist "%DESTINO%\gui_arribo_ventanilla.exe" (
         echo Se intentara iniciar la copia local existente...
     ) else (
         echo No existe una copia local disponible para iniciar.
@@ -54,4 +54,4 @@ if %errorlevel% GEQ 8 (
 
 :: 6. Ejecutar desde la carpeta local estableciendo su directorio de trabajo (/D)
 echo Iniciando ejecucion local...
-start "" /D "%DESTINO%" "%DESTINO%\gui_arribo.exe"
+start "" /D "%DESTINO%" "%DESTINO%\gui_arribo_ventanilla.exe"

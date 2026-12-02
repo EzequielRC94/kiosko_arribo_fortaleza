@@ -8,6 +8,7 @@ class SessionData:
 
         #Datos de la remision
         self.remisiones_agregadas: List[Dict[str, Any]] = []
+        self.folio_bascula: str = ""
         self.transporte_sap: str = ""
         self.clase_entrega: str = ""
         self.clase_expedicion_sap: str = ""
@@ -40,7 +41,7 @@ class SessionData:
         self.inicio_arribo = datetime.datetime.now() # Hora en que pulsó "Nuevo Arribo"
         self.fin_arribo = None                  # Se llena al Finalizar o Cancelar
         self.estatus_arribo_mensaje: str = ""   # "Exito", "Cancelado por usuario", "Error SAP..."
-        self.ruta_base_drive: str
+        self.ruta_base_drive: str = ""
         self.folio_contingencia: str = ""     # Folio de contingencia incremental
         self.estatus_contingencia: str = ""     # "N/A", "PENDIENTE", "CERRADO"
         
@@ -61,6 +62,7 @@ class SessionData:
 
         # Datos de la remisión
         self.remisiones_agregadas = []
+        self.folio_bascula = ""
         self.transporte_sap = ""
         self.clase_entrega = ""
         self.clase_expedicion_sap = ""
