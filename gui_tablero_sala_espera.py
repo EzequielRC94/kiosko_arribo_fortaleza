@@ -25,8 +25,8 @@ from gui_selector_planta import (
     configurar_icono_app,
     obtener_configuracion_inicial,
 )
+from gui_control_ingresos import calcular_unidades_por_hora_249
 from parquets import (
-    calcular_unidades_por_hora_249,
     normalizar_estatus_bascula_tablero,
     obtener_rutas_transaccion,
     obtener_tablero_389_en_proceso,

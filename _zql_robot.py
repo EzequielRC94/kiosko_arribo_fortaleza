@@ -55,7 +55,7 @@ def actualizar_catalogo_centros(directorio_base: str = None) -> bool:
     return actualizar_catalogos_parquet(directorio_parquet=directorio_base)
 
 
-def rutina_diaria(dias_atras: int = 2, ruta_base_drive: str = None):
+def rutina_diaria(dias_atras: int = 5, ruta_base_drive: str = None):
     """
     Actividad rutinaria diaria:
     Descarga los reportes de SAP actualizando únicamente los últimos 'dias_atras' días (por defecto 5).

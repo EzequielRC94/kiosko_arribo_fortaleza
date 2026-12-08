@@ -2,6 +2,7 @@
 import sys
 import os
 import glob
+import re
 from datetime import datetime
 import pandas as pd
 
@@ -163,11 +164,13 @@ CONFIG_249 = {
         "material_familia",
         "material_nom_corto",
         "1_fch_planificacion",
+        "1_hr_planificacion",
         "4_fch_fin_carga",
         "4_hr_fin_carga",
         "5_hr_despacho_exp",
         "modalidad",
         "turno_salida",
+        "estatus_carga_tiempo",
     ],
     # Columnas ordenadas del layout /$ZQL_ROBOT en ZSDMX249 (23 columnas)
     "columnas_fijas": [
@@ -199,7 +202,7 @@ CONFIG_249 = {
     "cols_int": [],
     "cols_float": ["ton", "peso_neto", "peso_bruto"],
     "cols_date": ["fch_sm_real", "fch_creacion_entrega", "fch_cita_entrega", "1_fch_planificacion", "4_fch_fin_carga"],
-    "cols_time": ["4_hr_fin_carga", "5_hr_despacho_exp"],
+    "cols_time": ["1_hr_planificacion", "4_hr_fin_carga", "5_hr_despacho_exp"],
 }
 
 CONFIG_VT16 = {
@@ -710,7 +713,14 @@ def enriquecer_249(df_249: pd.DataFrame = None) -> pd.DataFrame | dict:
 
             claves_249 = _normalizar_serie_transporte(df_249["transporte"])
 
-            cols_vt16 = ["1_fch_planificacion", "4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]
+            cols_vt16 = [
+                "1_fch_planificacion",
+                "1_hr_planificacion",
+                "4_fch_fin_carga",
+                "4_hr_fin_carga",
+                "5_hr_despacho_exp",
+                "modalidad",
+            ]
             for col_vt in cols_vt16:
                 if col_vt in df_vt16_sub.columns:
                     mapa_col = dict(zip(df_vt16_sub["_t_norm"], df_vt16_sub[col_vt]))
@@ -730,17 +740,65 @@ def enriquecer_249(df_249: pd.DataFrame = None) -> pd.DataFrame | dict:
             df_249["turno_salida"] = _calcular_turno_desde_hora(hr_efectiva)
             total_cruzados = int((df_249["turno_salida"] != "sin turno").sum())
         else:
-            for col_vt in ["1_fch_planificacion", "4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]:
+            for col_vt in ["1_fch_planificacion", "1_hr_planificacion", "4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]:
                 if col_vt not in df_249.columns:
                     df_249[col_vt] = None
             if "turno_salida" not in df_249.columns:
                 df_249["turno_salida"] = "sin turno"
     else:
-        for col_vt in ["1_fch_planificacion", "4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]:
+        for col_vt in ["1_fch_planificacion", "1_hr_planificacion", "4_fch_fin_carga", "4_hr_fin_carga", "5_hr_despacho_exp", "modalidad"]:
             if col_vt not in df_249.columns:
                 df_249[col_vt] = None
         if "turno_salida" not in df_249.columns:
             df_249["turno_salida"] = "sin turno"
+
+    # ------------------------------------------------------------------
+    # C. ESTATUS PRECALCULADO DE CARGA EN TIEMPO (EN_TIEMPO / REZAGADO / SIN_ARRIBO)
+    #    Permite al Dashboard filtrar y sumar directamente sin recalcular fechas
+    # ------------------------------------------------------------------
+    fch_planif_dt = (
+        pd.to_datetime(df_249["1_fch_planificacion"], format="mixed", dayfirst=True, errors="coerce")
+        if "1_fch_planificacion" in df_249.columns
+        else pd.Series(pd.NaT, index=df_249.index)
+    )
+    fch_sm_dt = (
+        pd.to_datetime(df_249["fch_sm_real"], format="mixed", dayfirst=True, errors="coerce")
+        if "fch_sm_real" in df_249.columns
+        else pd.Series(pd.NaT, index=df_249.index)
+    )
+
+    # Auto-reparación: si un archivo diario 'zsdmx249_YYYYMMDD' quedó guardado con mes/día
+    # invertidos (ej. '2026-04-12' en 'zsdmx249_20261204.xls'), restaurar la fecha real YYYY-MM-DD
+    if "_archivo_origen" in df_249.columns and "fch_sm_real" in df_249.columns:
+        fechas_archivo = df_249["_archivo_origen"].fillna("").astype(str).str.extract(
+            r"(\d{4})(\d{2})(\d{2})", expand=True
+        )
+        if fechas_archivo.notna().all(axis=1).any():
+            fch_arch_dt = pd.to_datetime(
+                fechas_archivo[0] + "-" + fechas_archivo[1] + "-" + fechas_archivo[2],
+                format="%Y-%m-%d",
+                errors="coerce",
+            )
+            mes_dia_invertidos = (
+                fch_arch_dt.notna()
+                & fch_sm_dt.notna()
+                & (fch_sm_dt != fch_arch_dt)
+                & (fch_sm_dt.dt.year == fch_arch_dt.dt.year)
+                & (fch_sm_dt.dt.month == fch_arch_dt.dt.day)
+                & (fch_sm_dt.dt.day == fch_arch_dt.dt.month)
+            )
+            if mes_dia_invertidos.any():
+                fch_sm_dt = fch_sm_dt.mask(mes_dia_invertidos, fch_arch_dt)
+
+    df_249["1_fch_planificacion"] = fch_planif_dt.dt.strftime("%Y-%m-%d").fillna("")
+    if "fch_sm_real" in df_249.columns:
+        df_249["fch_sm_real"] = fch_sm_dt.dt.strftime("%Y-%m-%d").fillna("")
+
+    estatus_carga = pd.Series("SIN_ARRIBO", index=df_249.index, dtype="object")
+    tiene_ambas = fch_planif_dt.notna() & fch_sm_dt.notna()
+    estatus_carga = estatus_carga.mask(tiene_ambas & (fch_sm_dt <= fch_planif_dt), "EN_TIEMPO")
+    estatus_carga = estatus_carga.mask(tiene_ambas & (fch_sm_dt > fch_planif_dt), "REZAGADO")
+    df_249["estatus_carga_tiempo"] = estatus_carga
 
     if guardar_en_disco:
         df_249 = _mover_columna_al_final(df_249, "_archivo_origen")
@@ -1585,11 +1643,16 @@ def actualizar_parquet_zsdmx249() -> dict:
     return res
 
 
-def obtener_df_249(codigos_planta: list = None, fecha_sm: str = None) -> pd.DataFrame:
+def obtener_df_249(
+    codigos_planta: list = None,
+    fecha_sm: str = None,
+    meses_atras: int = 2,
+) -> pd.DataFrame:
     """
-    Lee '249.parquet', asegura las columnas enriquecidas ('material_familia', 'material_nom_corto',
-    'turno_salida', 'modalidad') y filtra opcionalmente por los códigos de centro de la planta
-    y por la fecha de salida de mercancía ('YYYY-MM-DD').
+    Lee '249.parquet', recorta por ventana reciente (por defecto últimos 2 meses) y por códigos
+    de planta ANTES de enriquecer/procesar, asegura las columnas precalculadas
+    ('material_familia', 'material_nom_corto', 'turno_salida', 'modalidad',
+    '1_fch_planificacion', 'estatus_carga_tiempo') y filtra opcionalmente por 'fecha_sm'.
     """
     rutas_249 = obtener_rutas_transaccion("249")
     archivo_249 = rutas_249["archivo_parquet"]
@@ -1609,16 +1672,6 @@ def obtener_df_249(codigos_planta: list = None, fecha_sm: str = None) -> pd.Data
     if df.empty:
         return df
 
-    # Garantizar en memoria el enriquecimiento con catálogo y VT16 si faltara alguna columna
-    cols_requeridas = {"material_familia", "material_nom_corto", "turno_salida", "modalidad", "1_fch_planificacion"}
-    if not cols_requeridas.issubset(set(df.columns)):
-        df = enriquecer_249(df)
-
-    df["ton"] = (
-        pd.to_numeric(df["ton"], errors="coerce").fillna(0.0)
-        if "ton" in df.columns
-        else pd.Series(0.0, index=df.index)
-    )
     df["c_exp"] = (
         df["c_exp"].fillna("").astype(str).str.strip().str.upper()
         if "c_exp" in df.columns
@@ -1630,100 +1683,87 @@ def obtener_df_249(codigos_planta: list = None, fecha_sm: str = None) -> pd.Data
         if cods_upper:
             df = df[df["c_exp"].isin(cods_upper)].copy()
 
-    if fecha_sm and "fch_sm_real" in df.columns:
-        df = df[df["fch_sm_real"].fillna("").astype(str).str.strip() == str(fecha_sm).strip()].copy()
+    if df.empty:
+        return df.reset_index(drop=True)
+
+    # Normalizar fch_sm_real y recortar a los últimos N meses antes de cualquier cálculo
+    if "fch_sm_real" in df.columns:
+        serie_fch_sm = df["fch_sm_real"].fillna("").astype(str).str.strip()
+        df["fch_sm_real"] = serie_fch_sm
+        if fecha_sm:
+            df = df[serie_fch_sm == str(fecha_sm).strip()].copy()
+        elif meses_atras and int(meses_atras) > 0:
+            fecha_limite = (pd.Timestamp.now().normalize() - pd.DateOffset(months=int(meses_atras))).strftime("%Y-%m-%d")
+            df = df[serie_fch_sm >= fecha_limite].copy()
+
+    if df.empty:
+        return df.reset_index(drop=True)
+
+    # Garantizar en memoria el enriquecimiento con catálogo, VT16 y estatus_carga_tiempo si faltara alguna columna
+    cols_requeridas = {
+        "material_familia",
+        "material_nom_corto",
+        "turno_salida",
+        "modalidad",
+        "1_fch_planificacion",
+        "estatus_carga_tiempo",
+    }
+    if not cols_requeridas.issubset(set(df.columns)):
+        df = enriquecer_249(df)
+
+    df["ton"] = (
+        pd.to_numeric(df["ton"], errors="coerce").fillna(0.0)
+        if "ton" in df.columns
+        else pd.Series(0.0, index=df.index)
+    )
 
     return df.reset_index(drop=True)
 
 
-def calcular_unidades_por_hora_249(
-    codigos_planta: list,
-    capacidades_lineas: list,
-    fecha_sm: str = None,
-    ahora: datetime = None,
-) -> dict:
+def obtener_df_vt16(codigos_planta: list = None) -> pd.DataFrame:
     """
-    Calcula las unidades únicas salidas por hora desde '249.parquet' para cada línea
-    de carga configurada en CATALOGO_PLANTAS ('capacidades_lineas'), filtrando por
-    centro de expedición ('ce') y familia de material ('gpo').
-
-    Retorna un diccionario indexado por 'id_linea' (o 'nombre' si no existe id_linea):
-        {
-            id_linea: {
-                "id_linea": str,
-                "nombre": str,
-                "ce": str,
-                "gpo": str,
-                "unidades_salidas": int,
-                "horas_transcurridas": float,
-                "unidades_por_hora": float,
-            }
-        }
+    Lee 'vt16.parquet', normaliza 'transporte' y 'c_exp', deduplica por transporte
+    conservando el registro más reciente y filtra opcionalmente por códigos de planta.
     """
-    fecha_actual = ahora or datetime.now()
-    fecha_consulta = str(fecha_sm or fecha_actual.strftime("%Y-%m-%d")).strip()
+    rutas_vt16 = obtener_rutas_transaccion("vt16")
+    archivo_vt16 = rutas_vt16["archivo_parquet"]
 
-    if fecha_consulta == fecha_actual.strftime("%Y-%m-%d"):
-        horas_transcurridas = max(1.0, fecha_actual.hour + (fecha_actual.minute / 60.0))
+    if not os.path.exists(archivo_vt16):
+        return pd.DataFrame()
+
+    try:
+        df = pd.read_parquet(archivo_vt16, engine="fastparquet")
+    except Exception:
+        try:
+            df = pd.read_parquet(archivo_vt16)
+        except Exception as e:
+            print(f"⚠️ Error leyendo vt16.parquet: {e}")
+            return pd.DataFrame()
+
+    if df.empty:
+        return df
+
+    if "c_exp" in df.columns:
+        df["c_exp"] = df["c_exp"].fillna("").astype(str).str.strip().str.upper()
     else:
-        horas_transcurridas = 24.0
+        df["c_exp"] = ""
 
-    df_salidas_249 = obtener_df_249(codigos_planta=codigos_planta, fecha_sm=fecha_consulta)
-    resultados_por_linea = {}
+    if codigos_planta:
+        cods_upper = [str(c).strip().upper() for c in codigos_planta if str(c).strip()]
+        if cods_upper:
+            df = df[df["c_exp"].isin(cods_upper)].copy()
 
-    if not df_salidas_249.empty:
-        serie_transporte = (
-            _normalizar_serie_transporte(df_salidas_249["transporte"])
-            if "transporte" in df_salidas_249.columns
-            else pd.Series("", index=df_salidas_249.index)
-        )
-        serie_entrega = (
-            _normalizar_serie_transporte(df_salidas_249["entrega"])
-            if "entrega" in df_salidas_249.columns
-            else pd.Series("", index=df_salidas_249.index)
-        )
-        df_salidas_249 = df_salidas_249.copy()
-        df_salidas_249["_clave_unidad_unica"] = serie_transporte.where(
-            serie_transporte != "",
-            "REM_" + serie_entrega,
-        )
-        df_salidas_249["_c_exp_norm"] = df_salidas_249["c_exp"].fillna("").astype(str).str.strip().str.upper()
-        df_salidas_249["_familia_norm"] = (
-            df_salidas_249["material_familia"].fillna("").astype(str).str.strip().str.lower()
-            if "material_familia" in df_salidas_249.columns
-            else pd.Series("", index=df_salidas_249.index)
-        )
+    if df.empty:
+        return df.reset_index(drop=True)
 
-    for configuracion_linea in (capacidades_lineas or []):
-        id_linea = str(configuracion_linea.get("id_linea") or configuracion_linea.get("nombre") or "").strip()
-        nombre_linea = str(configuracion_linea.get("nombre", id_linea)).strip()
-        centro_linea = str(configuracion_linea.get("ce", "")).strip().upper()
-        grupo_linea = str(configuracion_linea.get("gpo", "")).strip().lower()
+    if "transporte" in df.columns:
+        df["_t_norm"] = _normalizar_serie_transporte(df["transporte"])
+        df = df[df["_t_norm"] != ""].copy()
+        if "4_fch_fin_carga" in df.columns:
+            df = df.sort_values(by="4_fch_fin_carga", na_position="first")
+        df = df.drop_duplicates(subset=["_t_norm"], keep="last")
 
-        unidades_salidas = 0
-        if not df_salidas_249.empty:
-            mascara_linea = pd.Series(True, index=df_salidas_249.index)
-            if centro_linea:
-                mascara_linea = mascara_linea & (df_salidas_249["_c_exp_norm"] == centro_linea)
-            if grupo_linea:
-                mascara_linea = mascara_linea & (df_salidas_249["_familia_norm"] == grupo_linea)
-
-            df_linea = df_salidas_249[mascara_linea]
-            if not df_linea.empty:
-                unidades_salidas = int(df_linea["_clave_unidad_unica"].nunique())
-
-        unidades_por_hora = round(unidades_salidas / horas_transcurridas, 1) if unidades_salidas > 0 else 0.0
-        resultados_por_linea[id_linea] = {
-            "id_linea": id_linea,
-            "nombre": nombre_linea,
-            "ce": centro_linea,
-            "gpo": grupo_linea,
-            "unidades_salidas": unidades_salidas,
-            "horas_transcurridas": horas_transcurridas,
-            "unidades_por_hora": unidades_por_hora,
-        }
-
-    return resultados_por_linea
+    return df.reset_index(drop=True)
 
 
 def obtener_oferta_plantas(ruta_base_drive: str = None, limite_minutos: int = 999) -> dict:

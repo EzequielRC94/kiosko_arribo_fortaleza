@@ -31,7 +31,7 @@ CATALOGO_PLANTAS = {
                 "gpo": "granel",
                 "ce": "MX47",
                 "capacidad_total": 3,
-                "max_fulles": 1,
+                "max_fulles": 2,
                 "peso_full": 2,
             },
             {

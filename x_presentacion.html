@@ -1,0 +1,1630 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ZQL SafeFlow — Automatización de Expedición y Control Seguro de Patio</title>
+  <style>
+    /* =========================================================================
+       PALETA INSTITUCIONAL Y TOKENS DE DISEÑO
+       ========================================================================= */
+    :root {
+      --teal: #008080;
+      --teal-dark: #005F5F;
+      --teal-soft: #E6F3F3;
+      --teal-border: #B3D9D9;
+
+      --white: #FFFFFF;
+      --cement-bg: #E9ECEF;
+      --cement-surface: #F5F7F8;
+      --cement-border: #D5DADF;
+      --cement-muted: #6C757D;
+      --cement-text: #4A4E54;
+      --cement-dark: #2B2F33;
+
+      --crimson: #8B1E24;
+      --crimson-dark: #7A1C1C;
+      --crimson-soft: #F9EBEC;
+      --crimson-border: #E5BFC1;
+
+      --green: #1E7E4B;
+      --green-dark: #155D36;
+      --green-soft: #E9F6EF;
+      --green-border: #B5DFC7;
+
+      --shadow-sm: 0 4px 16px rgba(43, 47, 51, 0.06);
+      --shadow-md: 0 12px 32px rgba(43, 47, 51, 0.09);
+      --radius-md: 12px;
+      --radius-lg: 18px;
+    }
+
+    /* =========================================================================
+       RESET Y NAVEGACIÓN POR DIAPOSITIVAS (100% CSS PURO)
+       ========================================================================= */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--cement-dark);
+      background-color: var(--white);
+      scroll-behavior: smooth;
+      scroll-snap-type: y mandatory;
+      overflow-y: scroll;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--white);
+    }
+
+    /* Cada diapositiva ocupa exactamente 100vh */
+    .slide {
+      position: relative;
+      height: 100vh;
+      min-height: 100vh;
+      width: 100%;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: clamp(28px, 4.5vh, 56px) clamp(40px, 6vw, 110px) clamp(28px, 4.5vh, 56px) clamp(40px, 6vw, 96px);
+      overflow: hidden;
+      background-color: var(--white);
+    }
+
+    .slide--cement {
+      background-color: var(--cement-surface);
+    }
+
+    /* Franja superior institucional discreta */
+    .slide::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 5px;
+      background: linear-gradient(90deg, var(--teal) 0%, var(--teal) 78%, var(--crimson) 78%, var(--crimson) 100%);
+    }
+
+    .slide-inner {
+      width: 100%;
+      max-width: 1320px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: clamp(18px, 3vh, 34px);
+    }
+
+    /* =========================================================================
+       BARRA LATERAL FIJA DE NAVEGACIÓN (INDICADORES CIRCULARES)
+       ========================================================================= */
+    .side-nav {
+      position: fixed;
+      right: clamp(14px, 2vw, 28px);
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 10px;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--cement-border);
+      border-radius: 999px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .side-nav a {
+      position: relative;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background-color: var(--cement-border);
+      border: 2px solid var(--teal);
+      text-decoration: none;
+      transition: transform 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .side-nav a:hover,
+    .side-nav a:focus-visible {
+      background-color: var(--teal);
+      transform: scale(1.3);
+      outline: none;
+    }
+
+    .side-nav a::after {
+      content: attr(data-label);
+      position: absolute;
+      right: 24px;
+      top: 50%;
+      transform: translateY(-50%) translateX(6px);
+      background-color: var(--cement-dark);
+      color: var(--white);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      padding: 5px 10px;
+      border-radius: 6px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .side-nav a:hover::after,
+    .side-nav a:focus-visible::after {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0);
+    }
+
+    /* =========================================================================
+       ENCABEZADOS Y PIE DE DIAPOSITIVA
+       ========================================================================= */
+    .slide-header {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: clamp(12px, 1.1vw, 14px);
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--teal);
+    }
+
+    .eyebrow::before {
+      content: "";
+      display: inline-block;
+      width: 28px;
+      height: 3px;
+      background-color: var(--teal);
+      border-radius: 2px;
+    }
+
+    .slide-title {
+      font-size: clamp(28px, 3.4vw, 48px);
+      font-weight: 800;
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+      color: var(--cement-dark);
+    }
+
+    .slide-title span {
+      color: var(--teal);
+    }
+
+    .slide-subtitle {
+      font-size: clamp(15px, 1.4vw, 20px);
+      color: var(--cement-muted);
+      font-weight: 400;
+      max-width: 780px;
+    }
+
+    .slide-footer {
+      position: absolute;
+      bottom: clamp(14px, 2.2vh, 26px);
+      left: clamp(40px, 6vw, 96px);
+      right: clamp(64px, 7vw, 110px);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cement-muted);
+    }
+
+    .slide-num {
+      color: var(--teal);
+      font-weight: 800;
+    }
+
+    .nav-hint {
+      color: var(--cement-muted);
+      text-decoration: none;
+      transition: color 0.2s ease;
+    }
+
+    .nav-hint:hover {
+      color: var(--teal);
+    }
+
+    /* =========================================================================
+       SLIDE 1: PORTADA
+       ========================================================================= */
+    .slide--cover {
+      background:
+        radial-gradient(circle at 92% 16%, rgba(0, 128, 128, 0.08) 0%, rgba(0, 128, 128, 0) 42%),
+        radial-gradient(circle at 8% 88%, rgba(139, 30, 36, 0.06) 0%, rgba(139, 30, 36, 0) 38%),
+        var(--white);
+    }
+
+    .cover-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.95fr;
+      align-items: center;
+      gap: clamp(28px, 4vw, 56px);
+    }
+
+    .cover-content {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: clamp(18px, 2.8vh, 28px);
+    }
+
+    .brand-tag {
+      font-size: clamp(13px, 1.2vw, 15px);
+      font-weight: 800;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--cement-text);
+      padding-left: 14px;
+      border-left: 4px solid var(--teal);
+    }
+
+    .ai-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 20px;
+      border-radius: 999px;
+      background-color: var(--crimson);
+      color: var(--white);
+      font-size: clamp(12px, 1.05vw, 14px);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      box-shadow: 0 8px 20px rgba(139, 30, 36, 0.22);
+    }
+
+    .ai-badge::before {
+      content: "";
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background-color: var(--white);
+      box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.28);
+    }
+
+    .cover-title {
+      font-size: clamp(34px, 4.4vw, 64px);
+      font-weight: 850;
+      line-height: 1.06;
+      letter-spacing: -0.03em;
+      color: var(--cement-dark);
+    }
+
+    .cover-title span {
+      color: var(--teal);
+    }
+
+    .cover-lead {
+      font-size: clamp(16px, 1.5vw, 22px);
+      line-height: 1.45;
+      color: var(--cement-text);
+      max-width: 680px;
+    }
+
+    .cover-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 4px;
+    }
+
+    .cover-pill {
+      padding: 8px 16px;
+      border-radius: 8px;
+      background-color: var(--cement-surface);
+      border: 1px solid var(--cement-border);
+      font-size: clamp(12px, 1.05vw, 14px);
+      font-weight: 700;
+      color: var(--cement-text);
+    }
+
+    .cover-pill strong {
+      color: var(--teal);
+    }
+
+    /* Panel de pilares ZQL en portada */
+    .zql-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: clamp(20px, 2.8vh, 28px);
+      background-color: var(--cement-surface);
+      border: 1px solid var(--cement-border);
+      border-top: 5px solid var(--teal);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+    }
+
+    .zql-panel-label {
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--cement-muted);
+    }
+
+    .zql-card {
+      display: grid;
+      grid-template-columns: 52px 1fr;
+      align-items: center;
+      gap: 16px;
+      padding: 14px 16px;
+      background-color: var(--white);
+      border: 1px solid var(--cement-border);
+      border-left: 5px solid var(--teal);
+      border-radius: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .zql-card--safety {
+      border-left-color: var(--crimson);
+      border-color: var(--crimson-border);
+      background: linear-gradient(90deg, #FFF8F8 0%, var(--white) 38%);
+    }
+
+    .zql-letter {
+      width: 52px;
+      height: 52px;
+      border-radius: 12px;
+      background-color: var(--teal);
+      color: var(--white);
+      font-size: 26px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      letter-spacing: -0.02em;
+    }
+
+    .zql-card--safety .zql-letter {
+      background-color: var(--crimson);
+    }
+
+    .zql-body h3 {
+      font-size: clamp(15px, 1.3vw, 18px);
+      font-weight: 800;
+      color: var(--cement-dark);
+      margin-bottom: 3px;
+    }
+
+    .zql-card--safety .zql-body h3 {
+      color: var(--crimson-dark);
+    }
+
+    .zql-card.green-card {
+      border-color: var(--green-border);
+      border-top-color: var(--green-border);
+      border-left: 5px solid var(--green);
+      background: linear-gradient(90deg, #F5FBF8 0%, var(--white) 38%);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .zql-card.green-card .zql-letter {
+      background-color: var(--green);
+    }
+
+    .zql-card.green-card .zql-body h3 {
+      color: var(--green-dark);
+    }
+
+    .zql-body p {
+      font-size: clamp(13px, 1.05vw, 14.5px);
+      color: var(--cement-text);
+      line-height: 1.35;
+    }
+
+    /* =========================================================================
+       SLIDE 2: PROPÓSITO — PROCESO Y AUTOMATIZACIÓN
+       ========================================================================= */
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 72px 1fr;
+      align-items: stretch;
+      gap: 16px;
+    }
+
+    .compare-card {
+      background-color: var(--white);
+      border-radius: var(--radius-lg);
+      padding: clamp(22px, 3vh, 36px);
+      border: 1px solid var(--cement-border);
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .compare-card--before {
+      border-top: 5px solid var(--cement-muted);
+      background-color: var(--cement-bg);
+    }
+
+    .compare-card--after {
+      border-top: 5px solid var(--teal);
+      border-color: var(--teal-border);
+      box-shadow: var(--shadow-md);
+    }
+
+    .compare-tag {
+      display: inline-block;
+      align-self: flex-start;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      padding: 5px 12px;
+      border-radius: 6px;
+    }
+
+    .compare-card--before .compare-tag {
+      background-color: rgba(139, 30, 36, 0.12);
+      color: var(--crimson);
+    }
+
+    .compare-card--after .compare-tag {
+      background-color: var(--teal-soft);
+      color: var(--teal-dark);
+    }
+
+    .compare-heading {
+      font-size: clamp(20px, 2vw, 28px);
+      font-weight: 800;
+      color: var(--cement-dark);
+    }
+
+    .bullet-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .bullet-list li {
+      position: relative;
+      padding-left: 24px;
+      font-size: clamp(15px, 1.3vw, 18px);
+      font-weight: 600;
+      color: var(--cement-text);
+      line-height: 1.35;
+    }
+
+    .compare-card--before .bullet-list li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 9px;
+      width: 10px;
+      height: 3px;
+      background-color: var(--crimson);
+      border-radius: 2px;
+    }
+
+    .compare-card--after .bullet-list li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 6px;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background-color: var(--teal);
+    }
+
+    /* Flecha central CSS puro */
+    .transform-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .arrow-circle {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background-color: var(--teal);
+      position: relative;
+      box-shadow: 0 8px 18px rgba(0, 128, 128, 0.25);
+    }
+
+    .arrow-circle::before {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 14px;
+      width: 20px;
+      height: 3px;
+      background-color: var(--white);
+      transform: translateY(-50%);
+    }
+
+    .arrow-circle::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      right: 15px;
+      width: 11px;
+      height: 11px;
+      border-top: 3px solid var(--white);
+      border-right: 3px solid var(--white);
+      transform: translateY(-50%) rotate(45deg);
+    }
+
+    .value-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .value-item {
+      background-color: var(--white);
+      border: 1px solid var(--cement-border);
+      border-left: 4px solid var(--teal);
+      border-radius: var(--radius-md);
+      padding: 16px 20px;
+    }
+
+    .value-item h3 {
+      font-size: clamp(14px, 1.25vw, 17px);
+      font-weight: 800;
+      color: var(--cement-dark);
+      margin-bottom: 4px;
+    }
+
+    .value-item p {
+      font-size: clamp(13px, 1.05vw, 15px);
+      color: var(--cement-muted);
+    }
+
+    /* =========================================================================
+       SLIDE 3: ECOSISTEMA MODULAR (4 PILARES EN FLUJO HORIZONTAL CSS PURO)
+       ========================================================================= */
+    .pillars-flow {
+      display: grid;
+      grid-template-columns: 1fr 28px 1fr 28px 1.12fr 28px 1fr;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .pillar-card {
+      background-color: var(--white);
+      border: 1px solid var(--cement-border);
+      border-top: 5px solid var(--teal);
+      border-radius: var(--radius-lg);
+      padding: clamp(18px, 2.4vh, 26px) clamp(16px, 1.6vw, 22px);
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .pillar-card--critical {
+      border-top-color: var(--crimson);
+      border-color: var(--crimson-border);
+      background: linear-gradient(180deg, #FFFDFD 0%, var(--white) 100%);
+      box-shadow: var(--shadow-md);
+    }
+
+    .pillar-card--secondary {
+      background-color: var(--cement-bg);
+      border-color: var(--cement-border);
+      border-top-color: var(--cement-muted);
+      box-shadow: none;
+    }
+
+    .green-card {
+      border-color: var(--green-border);
+      border-top-color: var(--green);
+      background: linear-gradient(180deg, #F5FBF8 0%, var(--white) 100%);
+      box-shadow: var(--shadow-md);
+    }
+
+    .pillar-top {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .pillar-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background-color: var(--teal);
+      color: var(--white);
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    .pillar-card--critical .pillar-num {
+      background-color: var(--crimson);
+    }
+
+    .pillar-card--secondary .pillar-num {
+      background-color: var(--cement-muted);
+    }
+
+    .green-card .pillar-num {
+      background-color: var(--green);
+    }
+
+    .green-card .pillar-desc span {
+      color: var(--green);
+      font-weight: 800;
+    }
+
+    .pillar-title {
+      font-size: clamp(17px, 1.45vw, 21px);
+      font-weight: 800;
+      color: var(--cement-dark);
+      line-height: 1.2;
+    }
+
+    .pillar-desc {
+      font-size: clamp(13px, 1.1vw, 15px);
+      color: var(--cement-text);
+      line-height: 1.45;
+    }
+
+    .pillar-highlight {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background-color: var(--crimson-soft);
+      border-left: 3px solid var(--crimson);
+      font-size: clamp(12px, 1vw, 13.5px);
+      font-weight: 700;
+      color: var(--crimson-dark);
+      line-height: 1.35;
+    }
+
+    .pillar-file {
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--teal-dark);
+      background-color: var(--teal-soft);
+      padding: 5px 9px;
+      border-radius: 6px;
+      align-self: flex-start;
+      word-break: break-all;
+    }
+
+    .pillar-card--critical .pillar-file {
+      color: var(--crimson-dark);
+      background-color: var(--crimson-soft);
+    }
+
+    .green-card .pillar-highlight {
+      background-color: var(--green-soft);
+      border-left-color: var(--green);
+      color: var(--green-dark);
+    }
+
+    .green-card .pillar-file {
+      color: var(--green-dark);
+      background-color: var(--green-soft);
+    }
+
+    /* Conectores horizontales en Teal CSS puro */
+    .flow-connector {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .flow-connector::before {
+      content: "";
+      width: 100%;
+      height: 3px;
+      background-color: var(--teal);
+    }
+
+    .flow-connector::after {
+      content: "";
+      position: absolute;
+      right: 1px;
+      width: 10px;
+      height: 10px;
+      border-top: 3px solid var(--teal);
+      border-right: 3px solid var(--teal);
+      transform: rotate(45deg);
+    }
+
+    .safety-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 16px 24px;
+      background-color: var(--cement-dark);
+      color: var(--white);
+      border-radius: var(--radius-md);
+      border-left: 6px solid var(--crimson);
+    }
+
+    .safety-banner strong {
+      color: #F4B4B8;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-size: 13px;
+      margin-right: 10px;
+    }
+
+    .safety-banner span {
+      font-size: clamp(13px, 1.15vw, 16px);
+      font-weight: 600;
+    }
+
+    .safety-kpis {
+      display: flex;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .safety-chip {
+      padding: 6px 12px;
+      border-radius: 999px;
+      background-color: var(--teal);
+      color: var(--white);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+    }
+
+    .safety-chip--red {
+      background-color: var(--crimson);
+    }
+
+    /* =========================================================================
+       SLIDE 4: RASTREO, TRAZABILIDAD Y CERO ERRORES HUMANOS
+       ========================================================================= */
+    .timeline {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 14px;
+      padding: 20px 0 8px;
+    }
+
+    .timeline::before {
+      content: "";
+      position: absolute;
+      top: 42px;
+      left: 8%;
+      right: 8%;
+      height: 4px;
+      background: linear-gradient(90deg, var(--teal) 0%, var(--teal) 85%, var(--crimson) 100%);
+      z-index: 0;
+    }
+
+    .timeline-step {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+
+    .timeline-dot {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background-color: var(--white);
+      border: 4px solid var(--teal);
+      color: var(--teal-dark);
+      font-size: 15px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 0 6px var(--cement-surface);
+    }
+
+    .timeline-step:last-child .timeline-dot {
+      border-color: var(--crimson);
+      background-color: var(--crimson);
+      color: var(--white);
+    }
+
+    .timeline-step h3 {
+      font-size: clamp(14px, 1.2vw, 17px);
+      font-weight: 800;
+      color: var(--cement-dark);
+    }
+
+    .timeline-step p {
+      font-size: clamp(12px, 1vw, 14px);
+      color: var(--cement-muted);
+      max-width: 190px;
+    }
+
+    .trace-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .trace-card {
+      background-color: var(--white);
+      border: 1px solid var(--cement-border);
+      border-radius: var(--radius-lg);
+      padding: clamp(20px, 2.8vh, 30px);
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .trace-metric {
+      font-size: clamp(28px, 3vw, 42px);
+      font-weight: 900;
+      color: var(--teal);
+      line-height: 1;
+    }
+
+    .trace-card--alert .trace-metric {
+      color: var(--crimson);
+    }
+
+    .trace-card h3 {
+      font-size: clamp(16px, 1.4vw, 20px);
+      font-weight: 800;
+      color: var(--cement-dark);
+    }
+
+    .trace-card p {
+      font-size: clamp(13.5px, 1.1vw, 15.5px);
+      color: var(--cement-text);
+      line-height: 1.45;
+    }
+
+    /* =========================================================================
+       SLIDE 5: INTEGRACIÓN SAP / CLOUDFORT Y ESCALABILIDAD
+       ========================================================================= */
+    .arch-grid {
+      display: grid;
+      grid-template-columns: 1fr 36px 1.2fr 36px 1fr;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .arch-box {
+      background-color: var(--cement-surface);
+      border: 1px solid var(--cement-border);
+      border-radius: var(--radius-lg);
+      padding: clamp(18px, 2.5vh, 28px);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      height: 100%;
+    }
+
+    .arch-box--core {
+      background-color: var(--teal);
+      border-color: var(--teal-dark);
+      color: var(--white);
+      box-shadow: var(--shadow-md);
+    }
+
+    .arch-kicker {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--teal);
+    }
+
+    .arch-box--core .arch-kicker {
+      color: var(--teal-soft);
+    }
+
+    .arch-box h3 {
+      font-size: clamp(18px, 1.6vw, 22px);
+      font-weight: 800;
+      color: var(--cement-dark);
+    }
+
+    .arch-box--core h3 {
+      color: var(--white);
+    }
+
+    .arch-items {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .arch-item {
+      background-color: var(--white);
+      border: 1px solid var(--cement-border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: clamp(13px, 1.05vw, 14.5px);
+      font-weight: 700;
+      color: var(--cement-dark);
+    }
+
+    .arch-box--core .arch-item {
+      background-color: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: var(--white);
+    }
+
+    .arch-item--plan-c {
+      border-left: 4px solid var(--crimson);
+    }
+
+    /* Conector bidireccional CSS puro */
+    .bi-connector {
+      position: relative;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .bi-connector::before {
+      content: "";
+      width: 100%;
+      height: 3px;
+      background-color: var(--teal);
+    }
+
+    .bi-connector::after {
+      content: "";
+      position: absolute;
+      right: 1px;
+      width: 9px;
+      height: 9px;
+      border-top: 3px solid var(--teal);
+      border-right: 3px solid var(--teal);
+      transform: rotate(45deg);
+    }
+
+    .scale-bar {
+      background-color: var(--cement-surface);
+      border: 1px solid var(--cement-border);
+      border-left: 6px solid var(--teal);
+      border-radius: var(--radius-md);
+      padding: clamp(16px, 2.2vh, 22px) 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+    }
+
+    .scale-text h4 {
+      font-size: clamp(15px, 1.3vw, 18px);
+      font-weight: 800;
+      color: var(--cement-dark);
+      margin-bottom: 4px;
+    }
+
+    .scale-text p {
+      font-size: clamp(13px, 1.05vw, 15px);
+      color: var(--cement-text);
+    }
+
+    .plant-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    .plant-tag {
+      padding: 6px 12px;
+      border-radius: 6px;
+      background-color: var(--white);
+      border: 1px solid var(--teal-border);
+      color: var(--teal-dark);
+      font-size: 12.5px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .plant-tag--next {
+      background-color: var(--crimson-soft);
+      border-color: var(--crimson-border);
+      color: var(--crimson);
+    }
+
+    /* =========================================================================
+       SLIDE 6: IMPACTO Y AHORRO DE COSTOS (CIERRE)
+       ========================================================================= */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: clamp(16px, 2.2vh, 24px);
+    }
+
+    .kpi-card {
+      background-color: var(--white);
+      border: 1px solid var(--cement-border);
+      border-left: 6px solid var(--teal);
+      border-radius: var(--radius-lg);
+      padding: clamp(20px, 2.8vh, 30px) clamp(22px, 2.4vw, 32px);
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .kpi-card--crimson {
+      border-left-color: var(--crimson);
+    }
+
+    .kpi-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .kpi-badge {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 5px 11px;
+      border-radius: 6px;
+      background-color: var(--teal-soft);
+      color: var(--teal-dark);
+    }
+
+    .kpi-card--crimson .kpi-badge {
+      background-color: var(--crimson-soft);
+      color: var(--crimson);
+    }
+
+    .kpi-figure {
+      font-size: clamp(24px, 2.4vw, 34px);
+      font-weight: 900;
+      color: var(--teal);
+    }
+
+    .kpi-card--crimson .kpi-figure {
+      color: var(--crimson);
+    }
+
+    .kpi-card h3 {
+      font-size: clamp(19px, 1.65vw, 24px);
+      font-weight: 800;
+      color: var(--cement-dark);
+    }
+
+    .kpi-card p {
+      font-size: clamp(14px, 1.15vw, 16.5px);
+      color: var(--cement-text);
+      line-height: 1.45;
+    }
+
+    .closing-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 26px;
+      background: linear-gradient(90deg, var(--teal) 0%, var(--teal-dark) 100%);
+      color: var(--white);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-md);
+    }
+
+    .closing-strip strong {
+      font-size: clamp(15px, 1.35vw, 19px);
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+
+    .closing-strip a {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background-color: var(--white);
+      color: var(--teal-dark);
+      font-size: 13px;
+      font-weight: 800;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: transform 0.2s ease;
+    }
+
+    .closing-strip a:hover {
+      transform: translateY(-1px);
+    }
+
+    /* =========================================================================
+       RESPONSIVE PARA PANTALLAS MEDIANAS / PROYECTORES COMPACTOS
+       ========================================================================= */
+    @media (max-width: 1024px) {
+      .cover-grid {
+        grid-template-columns: 1fr;
+      }
+      .pillars-flow {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 14px;
+      }
+      .flow-connector {
+        display: none;
+      }
+      .arch-grid {
+        grid-template-columns: 1fr;
+      }
+      .bi-connector {
+        display: none;
+      }
+    }
+
+    @media (max-width: 768px) {
+      .compare-grid,
+      .value-strip,
+      .trace-grid,
+      .kpi-grid {
+        grid-template-columns: 1fr;
+      }
+      .transform-arrow {
+        display: none;
+      }
+      .timeline {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .timeline::before {
+        display: none;
+      }
+      .safety-banner,
+      .scale-bar,
+      .closing-strip {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+
+    /* Soporte limpio para impresión / PDF si deciden exportarlo */
+    @media print {
+      html {
+        scroll-snap-type: none;
+      }
+      .side-nav {
+        display: none;
+      }
+      .slide {
+        page-break-after: always;
+        height: 100vh;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- BARRA LATERAL FIJA DE NAVEGACIÓN -->
+  <nav class="side-nav" aria-label="Navegación de diapositivas">
+    <a href="#slide-1" data-label="01 · Portada" aria-label="Ir a diapositiva 1: Portada"></a>
+    <a href="#slide-2" data-label="02 · Propósito" aria-label="Ir a diapositiva 2: Propósito"></a>
+    <a href="#slide-3" data-label="03 · Ecosistema Modular" aria-label="Ir a diapositiva 3: Ecosistema Modular"></a>
+    <a href="#slide-4" data-label="04 · Trazabilidad" aria-label="Ir a diapositiva 4: Trazabilidad"></a>
+    <a href="#slide-5" data-label="05 · SAP &amp; CloudFort" aria-label="Ir a diapositiva 5: Integración SAP y CloudFort"></a>
+    <a href="#slide-6" data-label="06 · Impacto y Costos" aria-label="Ir a diapositiva 6: Impacto y Ahorro de Costos"></a>
+  </nav>
+
+  <!-- =======================================================================
+       DIAPOSITIVA 1 — PORTADA
+       ======================================================================= -->
+  <section id="slide-1" class="slide slide--cover">
+    <div class="slide-inner">
+      <div class="cover-grid">
+        <div class="cover-content">
+          <div class="brand-tag">Cementos Fortaleza · Innovación Operativa</div>
+
+          <div class="ai-badge">Diseñado y Desarrollado con Inteligencia Artificial</div>
+
+          <h1 class="cover-title">
+            ZQL <span>SafeFlow</span>
+          </h1>
+
+          <p class="cover-lead">
+            Despacho Seguro, Trazable y Automático
+          </p>
+
+          <div class="cover-pills">
+            <!-- <div class="cover-pill"><strong>4</strong> Módulos Integrados</div> -->
+            <div class="cover-pill"><strong>SAP</strong> + CloudFort</div>
+            <div class="cover-pill">Arquitectura <strong>Multi-Planta</strong></div>
+          </div>
+        </div>
+
+        <aside class="zql-panel" aria-label="Significado de ZQL SafeFlow">
+          <div class="zql-panel-label">Pilares del Modelo ZQL</div>
+
+          <article class="zql-card green-card">
+            <div class="zql-letter">Z</div>
+            <div class="zql-body">
+              <h3>Zero Riesgos</h3>
+              <p>Cero sobresaturación y prevención de incidentes viales.</p>
+            </div>
+          </article>
+
+          <article class="zql-card">
+            <div class="zql-letter">Q</div>
+            <div class="zql-body">
+              <h3>¿Quién sigue?</h3>
+              <p>Turnos transparentes y trazabilidad en tiempo real.</p>
+            </div>
+          </article>
+
+          <article class="zql-card">
+            <div class="zql-letter">L</div>
+            <div class="zql-body">
+              <h3>Logística Continua</h3>
+              <p>Cero líneas vacías y flujo ininterrumpido.</p>
+            </div>
+          </article>
+        </aside>
+      </div>
+    </div>
+
+    <footer class="slide-footer">
+      <span><span class="slide-num">01</span> / 06 · ZQL SafeFlow </span>
+      <a class="nav-hint" href="#slide-2">Siguiente: Propósito ↓</a>
+    </footer>
+  </section>
+
+  <!-- =======================================================================
+       DIAPOSITIVA 2 — PROPÓSITO: PROCESO Y AUTOMATIZACIÓN
+       ======================================================================= -->
+  <section id="slide-2" class="slide slide--cement">
+    <div class="slide-inner">
+      <header class="slide-header">
+        <span class="eyebrow">02 · Propósito</span>
+        <h2 class="slide-title">Transformando la <span>Operación Diaria</span></h2>
+        <p class="slide-subtitle">Equilibrio en seguridad y operatividad, mayor transparencia y mejora continua.</p>
+      </header>
+
+      <div class="compare-grid">
+        <article class="compare-card compare-card--before">
+          <span class="compare-tag">Ahora · Operación Manual</span>
+          <h3 class="compare-heading">Fricción y Cuellos de Botella</h3>
+          <ul class="bullet-list">
+            <li>Sobre saturacion y cuellos de botella, incrementa los riesgos.</li>
+            <li>Capturas manuales repetitivas en cada arribo.</li>
+            <li>Operacion con visibilidad limitada.</li>
+          </ul>
+        </article>
+
+        <div class="transform-arrow" aria-hidden="true">
+          <div class="arrow-circle"></div>
+        </div>
+
+        <article class="compare-card compare-card--after">
+          <span class="compare-tag">Despues · Flujo Automatizado</span>
+          <h3 class="compare-heading">Operación Ágil y Guiada</h3>
+          <ul class="bullet-list">
+            <li>Seguridad en el proceso, sin saturación.</li>
+            <li>Escaneo y validación automática en segundos.</li>
+            <li>Visibilidad completa del estado del arribo en tiempo real.</li>
+          </ul>
+        </article>
+      </div>
+
+      <div class="value-strip">
+        <div class="value-item">
+          <h3>Arribo de Operadores</h3>
+          <p>Registro rápido, claro y sin filas innecesarias.</p>
+        </div>
+        <div class="value-item">
+          <h3>Personal de Ventanilla</h3>
+          <p>Enfoque en los detalles.</p>
+        </div>
+        <div class="value-item">
+          <h3>Continuidad Operativa</h3>
+          <p>Respaldo automático ante fallas de red o sistemas.</p>
+        </div>
+      </div>
+    </div>
+
+    <footer class="slide-footer">
+      <span><span class="slide-num">02</span> / 06 · Proceso y Automatización</span>
+      <a class="nav-hint" href="#slide-3">Siguiente: Ecosistema Modular ↓</a>
+    </footer>
+  </section>
+
+  <!-- =======================================================================
+       DIAPOSITIVA 3 — ECOSISTEMA MODULAR (LOS 4 PILARES)
+       ======================================================================= -->
+  <section id="slide-3" class="slide">
+    <div class="slide-inner">
+      <header class="slide-header">
+        <span class="eyebrow">03 · Ecosistema Modular</span>
+        <h2 class="slide-title">Innovación en <span>4 Pilares</span> </h2>
+        <p class="slide-subtitle">Cuatro agentes especializados trabajando en sincronía desde el arribo hasta la carga.</p>
+      </header>
+
+      <div class="pillars-flow">
+        <article class="pillar-card">
+          <div class="pillar-top">
+            <div class="pillar-num">01</div>
+            <h3 class="pillar-title">Kiosco Auto-Arribo</h3>
+            <p class="pillar-desc">Autogestión rápida del operador mediante escaneo y validaciones de seguridad, con respaldo offline.</p>
+          </div>
+          <!-- <span class="pillar-file">gui_arribo_kiosco.py</span> -->
+        </article>
+
+        <div class="flow-connector" aria-hidden="true"></div>
+
+        <article class="pillar-card pillar-card--secondary">
+          <div class="pillar-top">
+            <div class="pillar-num">02</div>
+            <h3 class="pillar-title">Ventanilla Asistida</h3>
+            <p class="pillar-desc">Gestión asistida en ventanilla con reglas de Kiosco Auto-Arribo.</p>
+          </div>
+          <!-- <span class="pillar-file">gui_arribo_ventanilla.py</span> -->
+        </article>
+
+        <div class="flow-connector" aria-hidden="true"></div>
+
+        <article class="pillar-card green-card">
+          <div class="pillar-top">
+            <div class="pillar-num">03</div>
+            <h3 class="pillar-title">Control de Ingresos</h3>
+            <p class="pillar-desc">Control de capacidad física por línea  <span>+</span> seguridad vial dentro de planta</p>
+            <div class="pillar-highlight">Elimina sobresaturación en planta, previene incidentes viales y mantiene 0 líneas vacías con llamado oportuno.</div>
+          </div>
+        <!-- <span class="pillar-file">gui_control_ingresos.py</span> -->
+        </article>
+
+        <div class="flow-connector" aria-hidden="true"></div>
+
+        <article class="pillar-card">
+          <div class="pillar-top">
+            <div class="pillar-num">04</div>
+            <h3 class="pillar-title">Tablero Sala de Espera</h3>
+            <p class="pillar-desc">Visibilidad en tiempo real de turnos.</p>
+          </div>
+          <!-- <span class="pillar-file">gui_tablero_sala_espera.py</span> -->
+        </article>
+      </div>
+
+      <div class="safety-banner">
+        <div>
+          <strong>Seguridad Vial en Planta</strong>
+          <span>Control de capacidad por línea: sin sobresaturación, prevención de incidentes viales y llamado oportuno.</span>
+        </div>
+        <div class="safety-kpis">
+          <span class="safety-chip safety-chip--red">0 Sobresaturación</span>
+          <span class="safety-chip safety-chip--red">0 Incidentes Viales</span>
+          <span class="safety-chip">0 Líneas Vacías</span>
+        </div>
+      </div>
+    </div>
+
+    <footer class="slide-footer">
+      <span><span class="slide-num">03</span> / 06 · Ecosistema Modular</span>
+      <a class="nav-hint" href="#slide-4">Siguiente: Trazabilidad ↓</a>
+    </footer>
+  </section>
+
+  <!-- =======================================================================
+       DIAPOSITIVA 4 — RASTREO, TRAZABILIDAD Y CERO ERRORES HUMANOS
+       ======================================================================= -->
+  <section id="slide-4" class="slide slide--cement">
+    <div class="slide-inner">
+      <header class="slide-header">
+        <span class="eyebrow">04 · Trazabilidad Desde la LLegada hasta Fin de Carga</span>
+        <h2 class="slide-title">Operacion en Tiempo Real y <span>Cero Errores</span></h2>
+        <p class="slide-subtitle">Cada turno se registra automáticamente desde la llegada sin intervención manual.</p>
+      </header>
+
+      <div class="timeline" aria-label="Flujo de trazabilidad">
+        <div class="timeline-step">
+          <div class="timeline-dot">1</div>
+          <h3>Escaneo Inicial</h3>
+          <p>Escaneo de QR.</p>
+        </div>
+        <div class="timeline-step">
+          <div class="timeline-dot">2</div>
+          <h3>Validación</h3>
+          <p>Reglas de seguridad en sistema.</p>
+        </div>
+        <div class="timeline-step">
+          <div class="timeline-dot">3</div>
+          <h3>Turno</h3>
+          <p>Registro exacto con marca de tiempo.</p>
+        </div>
+        <div class="timeline-step">
+          <div class="timeline-dot">4</div>
+          <h3>Carga</h3>
+          <p>Despacho controlado según capacidad.</p>
+        </div>
+        <div class="timeline-step">
+          <div class="timeline-dot">5</div>
+          <h3>Salida</h3>
+          <p>Trazable vía QR.</p>
+        </div>
+      </div>
+
+      <div class="trace-grid">
+        <article class="trace-card trace-card--alert">
+          <div class="trace-metric">0%</div>
+          <h3>Errores de Captura Manual</h3>
+          <p>Validación directa origen en SAP y offline.</p>
+        </article>
+
+        <article class="trace-card">
+          <div class="trace-metric">100%</div>
+          <h3>Datos Confiables</h3>
+          <p>Información estandarizada en tiempo real lista para tableros Corporativos.</p>
+        </article>
+
+        <article class="trace-card">
+          <div class="trace-metric">24/7</div>
+          <h3>Visibilidad Total</h3>
+          <p>Control exacto de cada unidad desde la llegada hasta el despacho final.</p>
+        </article>
+      </div>
+    </div>
+
+    <footer class="slide-footer">
+      <span><span class="slide-num">04</span> / 06 · Rastreo y Trazabilidad</span>
+      <a class="nav-hint" href="#slide-5">Siguiente: SAP &amp; CloudFort ↓</a>
+    </footer>
+  </section>
+
+  <!-- =======================================================================
+       DIAPOSITIVA 5 — INTEGRACIÓN SAP / CLOUDFORT Y ESCALABILIDAD
+       ======================================================================= -->
+  <section id="slide-5" class="slide">
+    <div class="slide-inner">
+      <header class="slide-header">
+        <span class="eyebrow">05 · Arquitectura e Integración</span>
+        <h2 class="slide-title">Integración <span>SAP / CloudFort</span> y Escalabilidad</h2>
+        <p class="slide-subtitle">Arquitectura desacoplada, resiliente y configurable por catálogo para cualquier planta.</p>
+      </header>
+
+      <div class="arch-grid">
+        <div class="arch-box">
+          <span class="arch-kicker">Capa Operativa</span>
+          <h3>Aplicaciones</h3>
+          <div class="arch-items">
+            <div class="arch-item">Kiosco Auto-Arribo</div>
+            <div class="arch-item">Ventanilla de Arribos</div>
+            <div class="arch-item">Control de Ingresos</div>
+            <div class="arch-item">Tablero Sala de Espera</div>
+          </div>
+        </div>
+
+        <div class="bi-connector" aria-hidden="true"></div>
+
+        <div class="arch-box arch-box--core">
+          <span class="arch-kicker">Núcleo Desacoplado</span>
+          <h3>Motor de Continuidad</h3>
+          <div class="arch-items">
+            <div class="arch-item">Plan A · Web Services CloudFort (JSON)</div>
+            <div class="arch-item">Plan B · SAP GUI Automatizado</div>
+            <div class="arch-item arch-item--plan-c">Plan C · Contingencia Offline Excel local</div>
+          </div>
+        </div>
+
+        <div class="bi-connector" aria-hidden="true"></div>
+
+        <div class="arch-box arch-box--core">
+          <span class="arch-kicker"></span>
+          <h3>Conectividad</h3>
+          <div class="arch-items">
+            <!-- <div class="arch-item">CloudFort Web Services</div> -->
+            <!-- <div class="arch-item">SAP (Transacciones)</div> -->
+            <!-- <div class="arch-item">Catálogos Operativos</div> -->
+            <div class="arch-item">Sincronización en Línea</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="scale-bar">
+        <div class="scale-text">
+          <h4>Escalabilidad Configurable</h4>
+          <p>Cada planta tiene sus diferencias, líneas de carga, capacidades y horarios.</p>
+        </div>
+        <div class="plant-tags">
+          <span class="plant-tag">Planta Tula</span>
+          <span class="plant-tag">Planta Palmar</span>
+          <span class="plant-tag">Planta Progreso</span>
+          <span class="plant-tag">Planta Vito</span>
+          <span class="plant-tag">CEDIS</span>
+          <span class="plant-tag plant-tag--next">+ Nuevas Plantas</span>
+        </div>
+      </div>
+    </div>
+
+    <footer class="slide-footer">
+      <span><span class="slide-num">05</span> / 06 · Integración y Escalabilidad</span>
+      <a class="nav-hint" href="#slide-6">Siguiente: Impacto y Costos ↓</a>
+    </footer>
+  </section>
+
+  <!-- =======================================================================
+       DIAPOSITIVA 6 — IMPACTO Y AHORRO DE COSTOS (CIERRE)
+       ======================================================================= -->
+  <section id="slide-6" class="slide slide--cement">
+    <div class="slide-inner">
+      <header class="slide-header">
+        <span class="eyebrow">06 · Cierre</span>
+        <h2 class="slide-title"> <span>Impacto Operativo</span></h2>
+        <p class="slide-subtitle">Valor tangible hoy, arquitectura preparada para el crecimiento futuro.</p>
+      </header>
+
+      <div class="kpi-grid">
+        <article class="kpi-card kpi-card--crimson">
+          <div class="kpi-header">
+            <span class="kpi-badge">Valor </span>
+            <span class="kpi-figure">Alto</span>
+          </div>
+          <h3>Mas con Menos</h3>
+          <p>Optimización recurso humano, desarrollo con IA.</p>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-badge">Calidad Operativa</span>
+            <span class="kpi-figure">0 Errores</span>
+          </div>
+          <h3>Cero Errores Humanos</h3>
+          <p>Validaciones automáticas y reglas centralizadas en sistema.</p>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-badge">Crecimiento</span>
+            <span class="kpi-figure">Multi-Planta</span>
+          </div>
+          <h3>Escalabilidad Multi-Planta</h3>
+          <p>Listo para replicarse en cualquier centro de expedición respetando sus reglas físicas.</p>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-header">
+            <span class="kpi-badge">Control Integral</span>
+            <span class="kpi-figure">Operacion en Tiempo Real</span>
+          </div>
+          <h3>Trazabilidad Total</h3>
+          <p>Control operativo en tiempo real de extremo a extremo con seguridad, 0 líneas vacías, trazabilidad y transparencia.</p>
+        </article>
+      </div>
+
+      <div class="closing-strip">
+        <strong>Cementos Fortaleza · Transformación Logística Impulsada por Inteligencia Artificial</strong>
+        <a href="#slide-1">↑ Volver al inicio</a>
+      </div>
+    </div>
+
+    <footer class="slide-footer">
+      <span><span class="slide-num">06</span> / 06 · Impacto y Ahorro de Costos</span>
+      <a class="nav-hint" href="#slide-1">Inicio ↑</a>
+    </footer>
+  </section>
+
+</body>
+</html>

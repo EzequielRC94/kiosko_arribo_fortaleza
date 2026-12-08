@@ -16,7 +16,6 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QFont, QColor, QBrush, QIcon, QKeySequence, QPainter, QPen, QPainterPath
 from PyQt5.QtCore import Qt, QTimer, QSize, QDate, QRectF
-from manager_arribos import ArribosManager
 from prevent_sleep import evitar_bloqueo_windows, restaurar_energia_windows
 from manager_sap import SAPManager
 from manager_descargas import DescargasManager
@@ -128,6 +127,240 @@ def obtener_lineas_planta(nombre_planta: str, gpo: str = "", ce: str = "") -> li
             continue
         lineas_filtradas.append(config_linea)
     return lineas_filtradas
+
+
+def _normalizar_serie_id(serie: pd.Series) -> pd.Series:
+    """Normaliza IDs de transporte/entrega quitando sufijo '.0' y ceros a la izquierda."""
+    return (
+        serie.fillna("")
+        .astype(str)
+        .str.strip()
+        .str.replace(r"\.0$", "", regex=True)
+        .str.lstrip("0")
+    )
+
+
+def obtener_pendientes_por_fecha_vt16(
+    fecha_str: str,
+    codigos_planta: list = None,
+    ruta_base_drive: str = None,
+    unidades_en_proceso_389: list = None,
+    df_249_historico: pd.DataFrame = None,
+) -> list:
+    """
+    Reconstruye al instante las unidades pendientes 'Por Cargar' al cierre de 'fecha_str'
+    usando las columnas precalculadas en 249.parquet ('1_fch_planificacion', 'fch_sm_real'
+    y 'estatus_carga_tiempo') + patio vigente de 389_en_proceso:
+      1) Histórico (249 en memoria): estatus_carga_tiempo == 'REZAGADO' con
+         1_fch_planificacion <= fecha_str y fch_sm_real > fecha_str (cero lecturas a disco).
+      2) Patio vivo (389_en_proceso): unidades aún sin cargar cuyo arribo fue <= fecha_str.
+      - Excluye estrictamente cualquier unidad cuyo arribo sea posterior a fecha_str (> fecha_str).
+    """
+    fecha_ref_str = str(fecha_str or "").strip()
+    try:
+        fecha_ref = datetime.strptime(fecha_ref_str, "%Y-%m-%d").date()
+    except Exception:
+        fecha_ref = datetime.now().date()
+        fecha_ref_str = fecha_ref.strftime("%Y-%m-%d")
+    hoy = datetime.now().date()
+
+    pendientes = []
+    transportes_contabilizados = set()
+    transportes_cargados_hasta_fecha = set()
+
+    # 1. Histórico vectorizado desde df_249_historico (ya recortado a 2 meses y precalculado)
+    df_hist = (
+        df_249_historico
+        if df_249_historico is not None
+        else obtener_df_249(codigos_planta=codigos_planta, fecha_sm=None, meses_atras=2)
+    )
+    if df_hist is not None and not df_hist.empty and "fch_sm_real" in df_hist.columns:
+        serie_fch_sm = df_hist["fch_sm_real"].fillna("").astype(str).str.strip()
+        serie_transp = (
+            _normalizar_serie_id(df_hist["transporte"])
+            if "transporte" in df_hist.columns
+            else pd.Series("", index=df_hist.index)
+        )
+
+        # Registrar transportes ya cargados en o antes de fecha_ref para no duplicarlos desde 389
+        mask_ya_cargados = (serie_fch_sm != "") & (serie_fch_sm <= fecha_ref_str)
+        transportes_cargados_hasta_fecha.update(
+            t for t in serie_transp[mask_ya_cargados].tolist() if t
+        )
+
+        # Filtro vectorizado ultrarrápido usando columna precalculada estatus_carga_tiempo
+        serie_planif = (
+            df_hist["1_fch_planificacion"].fillna("").astype(str).str.strip()
+            if "1_fch_planificacion" in df_hist.columns
+            else pd.Series("", index=df_hist.index)
+        )
+        if "estatus_carga_tiempo" in df_hist.columns:
+            mask_rezagado = df_hist["estatus_carga_tiempo"].fillna("").astype(str) == "REZAGADO"
+        else:
+            mask_rezagado = (serie_planif != "") & (serie_fch_sm > serie_planif)
+
+        mask_pend_249 = (
+            mask_rezagado
+            & (serie_planif != "")
+            & (serie_planif <= fecha_ref_str)
+            & (serie_fch_sm > fecha_ref_str)
+        )
+        df_pend = df_hist.loc[mask_pend_249]
+        if not df_pend.empty:
+            transp_pend = serie_transp.loc[mask_pend_249].tolist()
+            c_exp_pend = df_pend["c_exp"].fillna("").astype(str).str.strip().str.upper().tolist()
+            mat_pend = (
+                df_pend["material_nom_corto"].fillna("").astype(str).str.strip().str.upper().tolist()
+                if "material_nom_corto" in df_pend.columns
+                else [""] * len(df_pend)
+            )
+            fam_pend = (
+                df_pend["material_familia"].fillna("").astype(str).str.strip().str.lower().tolist()
+                if "material_familia" in df_pend.columns
+                else [""] * len(df_pend)
+            )
+            ton_pend = pd.to_numeric(df_pend["ton"], errors="coerce").fillna(0.0).tolist()
+            planif_pend = serie_planif.loc[mask_pend_249].tolist()
+
+            for t_norm, c_exp_val, mat_val, fam_val, ton_val, fch_p in zip(
+                transp_pend, c_exp_pend, mat_pend, fam_pend, ton_pend, planif_pend
+            ):
+                if ton_val <= 0:
+                    continue
+                if t_norm:
+                    transportes_contabilizados.add(t_norm)
+                pendientes.append({
+                    "transporte": t_norm,
+                    "c_exp": c_exp_val,
+                    "material": mat_val,
+                    "gpo_material": fam_val,
+                    "toneladas": float(ton_val),
+                    "fch_planif": fch_p,
+                    "fuente": "249_precalculado",
+                })
+
+    # 2. Patio vivo desde 389_en_proceso: unidades aún sin cargar hoy cuyo arribo fue <= fecha_ref
+    if unidades_en_proceso_389 is None:
+        unidades_en_proceso_389 = obtener_tablero_389_en_proceso(
+            codigos_planta=codigos_planta,
+            ruta_base_drive=ruta_base_drive,
+        )
+
+    estatus_cargado = CATALOGO_ESTATUS_BASCULA["estatus_4"]["texto"].strip().lower()
+    estatus_despachado = CATALOGO_ESTATUS_BASCULA["estatus_5"]["texto"].strip().lower()
+
+    for unidad in (unidades_en_proceso_389 or []):
+        estatus_unidad = str(unidad.get("estatus", "") or "").strip().lower()
+        if estatus_unidad in (estatus_cargado, estatus_despachado):
+            continue
+
+        t_raw = str(unidad.get("transporte", "") or "").strip()
+        t_norm = re.sub(r"\.0$", "", t_raw).lstrip("0") if t_raw else ""
+        if t_norm and (t_norm in transportes_contabilizados or t_norm in transportes_cargados_hasta_fecha):
+            continue
+
+        fch_dt = parsear_fecha_sap(unidad.get("fch_planif", ""))
+        if fch_dt is not None:
+            if fch_dt.date() > fecha_ref:
+                continue
+            fch_planif_str = fch_dt.strftime("%Y-%m-%d")
+        else:
+            if fecha_ref != hoy:
+                continue
+            fch_planif_str = ""
+
+        ton_val = float(unidad.get("toneladas", 0.0) or 0.0)
+        if ton_val <= 0:
+            continue
+
+        pendientes.append({
+            "transporte": t_norm,
+            "c_exp": str(unidad.get("c_exp", "") or "").strip().upper(),
+            "material": str(unidad.get("material", "") or "").strip().upper(),
+            "gpo_material": str(unidad.get("gpo_material", "") or "").strip().lower(),
+            "toneladas": ton_val,
+            "fch_planif": fch_planif_str,
+            "fuente": "389_vivo",
+        })
+
+    return pendientes
+
+
+def calcular_unidades_por_hora_249(
+    codigos_planta: list,
+    capacidades_lineas: list,
+    fecha_sm: str = None,
+    ahora: datetime = None,
+) -> dict:
+    """
+    Calcula las unidades únicas salidas por hora desde '249.parquet' para cada línea
+    de carga configurada en CATALOGO_PLANTAS ('capacidades_lineas'), filtrando por
+    centro de expedición ('ce') y familia de material ('gpo').
+    """
+    fecha_actual = ahora or datetime.now()
+    fecha_consulta = str(fecha_sm or fecha_actual.strftime("%Y-%m-%d")).strip()
+
+    if fecha_consulta == fecha_actual.strftime("%Y-%m-%d"):
+        horas_transcurridas = max(1.0, fecha_actual.hour + (fecha_actual.minute / 60.0))
+    else:
+        horas_transcurridas = 24.0
+
+    df_salidas_249 = obtener_df_249(codigos_planta=codigos_planta, fecha_sm=fecha_consulta)
+    resultados_por_linea = {}
+
+    if not df_salidas_249.empty:
+        serie_transporte = (
+            _normalizar_serie_id(df_salidas_249["transporte"])
+            if "transporte" in df_salidas_249.columns
+            else pd.Series("", index=df_salidas_249.index)
+        )
+        serie_entrega = (
+            _normalizar_serie_id(df_salidas_249["entrega"])
+            if "entrega" in df_salidas_249.columns
+            else pd.Series("", index=df_salidas_249.index)
+        )
+        df_salidas_249 = df_salidas_249.copy()
+        df_salidas_249["_clave_unidad_unica"] = serie_transporte.where(
+            serie_transporte != "",
+            "REM_" + serie_entrega,
+        )
+        df_salidas_249["_c_exp_norm"] = df_salidas_249["c_exp"].fillna("").astype(str).str.strip().str.upper()
+        df_salidas_249["_familia_norm"] = (
+            df_salidas_249["material_familia"].fillna("").astype(str).str.strip().str.lower()
+            if "material_familia" in df_salidas_249.columns
+            else pd.Series("", index=df_salidas_249.index)
+        )
+
+    for configuracion_linea in (capacidades_lineas or []):
+        id_linea = str(configuracion_linea.get("id_linea") or configuracion_linea.get("nombre") or "").strip()
+        nombre_linea = str(configuracion_linea.get("nombre", id_linea)).strip()
+        centro_linea = str(configuracion_linea.get("ce", "")).strip().upper()
+        grupo_linea = str(configuracion_linea.get("gpo", "")).strip().lower()
+
+        unidades_salidas = 0
+        if not df_salidas_249.empty:
+            mascara_linea = pd.Series(True, index=df_salidas_249.index)
+            if centro_linea:
+                mascara_linea = mascara_linea & (df_salidas_249["_c_exp_norm"] == centro_linea)
+            if grupo_linea:
+                mascara_linea = mascara_linea & (df_salidas_249["_familia_norm"] == grupo_linea)
+
+            df_linea = df_salidas_249[mascara_linea]
+            if not df_linea.empty:
+                unidades_salidas = int(df_linea["_clave_unidad_unica"].nunique())
+
+        unidades_por_hora = round(unidades_salidas / horas_transcurridas, 1) if unidades_salidas > 0 else 0.0
+        resultados_por_linea[id_linea] = {
+            "id_linea": id_linea,
+            "nombre": nombre_linea,
+            "ce": centro_linea,
+            "gpo": grupo_linea,
+            "unidades_salidas": unidades_salidas,
+            "horas_transcurridas": horas_transcurridas,
+            "unidades_por_hora": unidades_por_hora,
+        }
+
+    return resultados_por_linea
 
 
 class GraficoBarraSobrepuestaWidget(QWidget):
@@ -307,14 +540,14 @@ class GraficoBarraSobrepuestaWidget(QWidget):
                     texto_salidas,
                 )
 
-        # 4. Pie con cumplimiento, tendencia y leyenda compacta
-        porcentaje_cumplimiento = (self.salidas / self.objetivo * 100.0) if self.objetivo > 0 else None
-        texto_cumplimiento = f"{porcentaje_cumplimiento:.0f}%" if porcentaje_cumplimiento is not None else "--"
-        if porcentaje_cumplimiento is None:
+        # 4. Pie con tendencia de tonelaje, tendencia de cumplimiento al cierre y leyenda compacta
+        porcentaje_tend_cumplimiento = (self.tendencia / self.objetivo * 100.0) if self.objetivo > 0 else None
+        texto_tend_cumplimiento = f"{porcentaje_tend_cumplimiento:.0f}%" if porcentaje_tend_cumplimiento is not None else "--"
+        if porcentaje_tend_cumplimiento is None:
             color_cumplimiento = "#475569"
-        elif porcentaje_cumplimiento >= 80:
+        elif porcentaje_tend_cumplimiento >= 80:
             color_cumplimiento = "#15803D"
-        elif porcentaje_cumplimiento >= 55:
+        elif porcentaje_tend_cumplimiento >= 55:
             color_cumplimiento = "#B45309"
         else:
             color_cumplimiento = "#DC2626"
@@ -323,7 +556,7 @@ class GraficoBarraSobrepuestaWidget(QWidget):
         # Leyenda izquierda + métricas derecha/centro
         painter.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
         painter.setPen(QColor(color_cumplimiento))
-        texto_resumen = f"Cump: {texto_cumplimiento}   |   Tend: {self.tendencia:,.0f} ton"
+        texto_resumen = f"Tend: {self.tendencia:,.0f} ton   |   Tend Cump: {texto_tend_cumplimiento}"
         painter.drawText(
             QRectF(12, pos_y_pie, ancho_widget - 24, 22),
             Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
@@ -487,6 +720,7 @@ class DashboardSalidasWidget(QWidget):
         self.btn_hoy.clicked.connect(self._ir_hoy)
 
         self.date_picker = QDateEdit(QDate.currentDate())
+        self.date_picker.setMinimumDate(QDate.currentDate().addMonths(-2))
         self.date_picker.setMaximumDate(QDate.currentDate())
         self.date_picker.setCalendarPopup(True)
         self.date_picker.setDisplayFormat("yyyy-MM-dd")
@@ -873,21 +1107,23 @@ class DashboardSalidasWidget(QWidget):
         return frm_bloque_productos, tabla_productos
 
     def _ir_ayer(self):
-        """Cambia la fecha del selector al día de ayer y actualiza el límite máximo permitido."""
+        """Cambia la fecha del selector al día de ayer y actualiza el rango permitido (últimos 2 meses)."""
         hoy = QDate.currentDate()
+        self.date_picker.setMinimumDate(hoy.addMonths(-2))
         self.date_picker.setMaximumDate(hoy)
         self.date_picker.setDate(hoy.addDays(-1))
 
     def _ir_hoy(self):
-        """Restablece la fecha del selector al día actual y actualiza el límite máximo permitido."""
+        """Restablece la fecha del selector al día actual y actualiza el rango permitido (últimos 2 meses)."""
         hoy = QDate.currentDate()
+        self.date_picker.setMinimumDate(hoy.addMonths(-2))
         self.date_picker.setMaximumDate(hoy)
         self.date_picker.setDate(hoy)
 
     def _on_date_changed(self, qdate: QDate):
-        """Recarga los datos de 249.parquet y recalcula el Dashboard cuando el usuario cambia la fecha."""
+        """Filtra en memoria los datos de 249 y recalcula el Dashboard al instante al cambiar la fecha."""
         fecha_str = qdate.toString("yyyy-MM-dd")
-        self.parent_win.cargar_df_249(fecha_str=fecha_str)
+        self.parent_win.cargar_df_249(fecha_str=fecha_str, recargar_parquet=False)
 
     def _reconstruir_selector_centros(self):
         """Crea o esconde los botones de Centro según si la planta tiene más de un centro (ej. Tula MX47/MX57)."""
@@ -953,7 +1189,7 @@ class DashboardSalidasWidget(QWidget):
         self.codigos_sap = list(data.get("codigos", []))
 
         self._reconstruir_selector_centros()
-        self.parent_win.cargar_df_249()
+        self.parent_win.cargar_df_249(recargar_parquet=True)
 
     def obtener_fecha_seleccionada_str(self) -> str:
         """Devuelve la fecha seleccionada actualmente en el date_picker con formato 'yyyy-MM-dd'."""
@@ -1143,7 +1379,8 @@ class DashboardSalidasWidget(QWidget):
         self.bar_cumplimiento.setValue(min(100, max(0, int(round(cumplimiento_global)))))
 
         semana_oferta = metricas.get("semana_oferta")
-        sufijo_semana = f" (Sem {semana_oferta})" if semana_oferta is not None else ""
+        #sufijo_semana = f" (Sem {semana_oferta})" if semana_oferta is not None else ""
+        sufijo_semana = ""
         self.lbl_oferta_planta.setText(f"{oferta_planta:,.0f} ton{sufijo_semana}")
         flecha_tendencia = "↗" if tendencia_global >= oferta_planta else "↘"
         color_tendencia = "#15803D" if tendencia_global >= oferta_planta else "#DC2626"
@@ -1255,13 +1492,16 @@ class VentanaBasculaMain(QMainWindow):
         
         # Estado
         self.indice_vista_actual = 0
-        self.datos_totales = [] # Aquí vivirá la "Base de Datos" temporal (ZSDMX389)
-        self.df_249 = pd.DataFrame() # DataFrame filtrado de salidas reales (249.parquet)
+        self.datos_totales = [] # Aquí vivirá la "Base de Datos" proveniente de parques
+        self.df_249_historico = pd.DataFrame() # Ventana de últimos 2 meses en memoria (249.parquet)
+        self._codigos_df_249_historico = None
+        self.df_249 = pd.DataFrame() # DataFrame filtrado del día seleccionado (slice en memoria)
         self._auto_fecha_249_aplicada = False
         self._evaluando_llamado_automatico = False
         # Estado en memoria del modo automático por producto: {(PLANTA_UPPER, PRODUCTO_UPPER): bool}
         self.productos_modo_automatico = {}
         self._cache_oferta_parquet = {"ruta": None, "mtime": None, "df": None}
+        self._cache_pendientes_vt16 = {"clave": None, "datos": []}
         
         # UI Config
         self.setWindowTitle(f"Control de Ingresos - {session_data.planta_gui_nombre}")
@@ -1305,7 +1545,7 @@ class VentanaBasculaMain(QMainWindow):
         self.lbl_total_un_pend.setFont(QFont("Arial", 16, QFont.Weight.Bold))
         self.lbl_total_un_pend.setStyleSheet("color: #1E293B; padding: 4px 10px;")
         
-        self.lbl_total_ton_pend = QLabel("Toneladas Pendientes: 0 ton")
+        self.lbl_total_ton_pend = QLabel("Toneladas Pendientes: 0")
         self.lbl_total_ton_pend.setFont(QFont("Arial", 16, QFont.Weight.Bold))
         self.lbl_total_ton_pend.setStyleSheet("color: #D35400; padding: 4px 10px;") # Color óxido para resaltar
 
@@ -1359,45 +1599,7 @@ class VentanaBasculaMain(QMainWindow):
         fila_botones_nav.addWidget(self.btn_cambiar_vista, stretch=1)
         fila_botones_nav.addWidget(self.btn_ir_dashboard, stretch=1)
 
-        # Botón Nuevo Arribo (Pocket gui_arribo) + Toggle Modo Automático / Manual
-        fila_arribo_modo = QHBoxLayout()
-        fila_arribo_modo.setSpacing(8)
-
-        self.btn_arribar_nvo = QPushButton("➕ NUEVO ARRIBO")
-        self.btn_arribar_nvo.setFixedHeight(65)
-        self.btn_arribar_nvo.setFont(QFont("Arial", 14, QFont.Weight.Bold))
-        self.btn_arribar_nvo.setStyleSheet("""
-            QPushButton { background-color: #008080; color: white; border-radius: 10px; border: 2px solid #006666; }
-            QPushButton:hover { background-color: #006666; }
-            QPushButton:pressed { background-color: #004d4d; }
-            QPushButton:disabled { background-color: #BDC3C7; color: #7F8C8D; border: 2px solid #A6ACAF; }
-        """)
-        self.btn_arribar_nvo.clicked.connect(self.accion_nuevo_arribo)
-
-        # Indicador de Modo Automático por Producto (acceso rápido a la tabla de productos del Dashboard)
-        self.btn_modo_automatico = QPushButton("⚪ Manual")
-        self.btn_modo_automatico.setCheckable(False)
-        self.btn_modo_automatico.setFixedHeight(65)
-        self.btn_modo_automatico.setFont(QFont("Arial", 13, QFont.Weight.Bold))
-        self.btn_modo_automatico.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self._actualizar_estilo_toggle(self.btn_modo_automatico, False)
-        self.btn_modo_automatico.clicked.connect(self.alternar_vista_dashboard)
-
-        self.btn_arribar_nvo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        fila_arribo_modo.addWidget(self.btn_arribar_nvo, stretch=1)
-        fila_arribo_modo.addWidget(self.btn_modo_automatico, stretch=1)
-
-        # Validación de permisos por usuario de Windows (environ)
-        from catalogos import USUARIOS_AUTORIZADOS_ARRIBO
-        usuario_windows = (os.environ.get("USERNAME") or os.environ.get("USER") or "").strip().lower()
-        if usuario_windows in USUARIOS_AUTORIZADOS_ARRIBO:
-            self.btn_arribar_nvo.setEnabled(True)
-            self.btn_arribar_nvo.setToolTip(f"Autorizado: {USUARIOS_AUTORIZADOS_ARRIBO[usuario_windows]} ({usuario_windows})")
-        else:
-            self.btn_arribar_nvo.setEnabled(False)
-            self.btn_arribar_nvo.setToolTip(f"No disponible para el usuario actual ({usuario_windows})")
-
-        # Fila 3 de botones (2 columnas x 3 filas = 6 botones): LLAMAR + ESTATUS WA
+        # Fila 2 de botones (2 columnas x 2 filas = 4 botones): LLAMAR + ESTATUS WA
         fila_llamar_estatus = QHBoxLayout()
         fila_llamar_estatus.setSpacing(8)
 
@@ -1430,7 +1632,6 @@ class VentanaBasculaMain(QMainWindow):
         fila_llamar_estatus.addWidget(self.btn_estatus_msg, stretch=1)
 
         layout_botones.addLayout(fila_botones_nav)
-        layout_botones.addLayout(fila_arribo_modo)
         layout_botones.addLayout(fila_llamar_estatus)
         
         self.top_layout = top_layout
@@ -1488,10 +1689,7 @@ class VentanaBasculaMain(QMainWindow):
         # Extraes de la sesión
         self.ruta_base_drive = self.session_data.ruta_base_drive
 
-        # 2. Instanciar el manager de arribos
-        self.arribos_manager = ArribosManager()
-
-        # 3. Sincronización ligera inicial de parquets (389, vt16, 249 y oferta_planta)
+        # 2. Sincronización ligera inicial de parquets (389, vt16, 249 y oferta_planta)
         try:
             actualizar_parquet_zsdmx389(ruta_base_drive=self.ruta_base_drive)
             actualizar_parquet_vt16()
@@ -1540,26 +1738,6 @@ class VentanaBasculaMain(QMainWindow):
             self.indice_vista_actual = indice_dashboard
         self.actualizar_interfaz_vista()
 
-    def accion_nuevo_arribo(self):
-        """
-        Abre gui_arribo_ventanilla.py en modo satélite/pocket reutilizando los datos de planta
-        de la sesión actual de Báscula. Al concluir el arribo, cierra la ventana
-        y ejecuta cargar_datos() para reflejar el camión en la tabla.
-        """
-        from gui_arribo_ventanilla import AppWindow
-
-        # Creamos una sesión limpia para el arribo pero heredando la planta y ruta activas en Báscula
-        session_arribo = SessionData()
-        session_arribo.planta_gui_nombre = self.session_data.planta_gui_nombre
-        session_arribo.planta_gui_codigos = list(self.session_data.planta_gui_codigos)
-        session_arribo.planta_gui_letra = getattr(self.session_data, "planta_gui_letra", "X")
-        session_arribo.ruta_base_drive = self.session_data.ruta_base_drive
-
-        self.ventana_arribo_pocket = AppWindow(session_config=session_arribo, modo_bascula=True)
-        self.ventana_arribo_pocket.setWindowModality(Qt.WindowModality.ApplicationModal)
-        self.ventana_arribo_pocket.arribo_completado_signal.connect(self.cargar_datos)
-        self.ventana_arribo_pocket.show()
-
     def actualizar_interfaz_vista(self):
         """Filtra los datos globales y repuebla la tabla o muestra el Dashboard minimalista según la vista actual."""
         config_actual = self.vistas_config[self.indice_vista_actual]
@@ -1574,8 +1752,6 @@ class VentanaBasculaMain(QMainWindow):
         if grupo_filtro == "DASHBOARD":
             self.stack_central.setCurrentIndex(1)
             self.btn_cambiar_vista.setVisible(False)
-            self.btn_arribar_nvo.setVisible(False)
-            self.btn_modo_automatico.setVisible(False)
             self.btn_llamar.setVisible(False)
             self.btn_estatus_msg.setVisible(False)
             self.lbl_total_un_pend.setVisible(False)
@@ -1596,8 +1772,6 @@ class VentanaBasculaMain(QMainWindow):
         # --- MODO TABLERO OPERATIVO DE BÁSCULA ---
         self.stack_central.setCurrentIndex(0)
         self.btn_cambiar_vista.setVisible(True)
-        self.btn_arribar_nvo.setVisible(True)
-        self.btn_modo_automatico.setVisible(True)
         self.btn_llamar.setVisible(True)
         self.btn_estatus_msg.setVisible(True)
         self.lbl_total_un_pend.setVisible(True)
@@ -1612,7 +1786,6 @@ class VentanaBasculaMain(QMainWindow):
         self.top_layout.setStretch(0, 2)
         self.top_layout.setStretch(1, 1)
         self.top_layout.activate()
-        self._sincronizar_toggle_modo_automatico(grupo_filtro, c_exp_filtro)
         self._actualizar_panel_capacidad_lineas(grupo_filtro, c_exp_filtro)
         
         # Filtrado
@@ -1643,7 +1816,7 @@ class VentanaBasculaMain(QMainWindow):
             if registro.get("estatus") == estatus_en_espera
         ])
         self.lbl_total_un_pend.setText(f"Unidades Pendientes: {unidades_pendientes}")
-        self.lbl_total_ton_pend.setText(f"Toneladas Pendientes: {suma_toneladas:.0f} ton")
+        self.lbl_total_ton_pend.setText(f"Toneladas Pendientes: {suma_toneladas:.0f}")
 
         # ordenar array
         unidades_filtradas.sort(key=lambda registro: str(registro.get("transporte", "")))
@@ -1739,38 +1912,10 @@ class VentanaBasculaMain(QMainWindow):
 
         planta_activa_norm = str(self.nombre_planta or "").strip().upper()
         if clave[0] == planta_activa_norm:
-            config_actual = self.vistas_config[self.indice_vista_actual]
-            self._sincronizar_toggle_modo_automatico(
-                config_actual.get("gpo", ""), config_actual.get("ce", "")
-            )
             estado_txt = "AUTOMÁTICO" if activado else "MANUAL"
             print(f"⚙️ [MODO PRODUCTO - {self.nombre_planta}] '{clave[1]}' -> {estado_txt}")
             if activado:
                 self.evaluar_llamado_automatico()
-
-    def _sincronizar_toggle_modo_automatico(self, filtro_gpo: str = "", filtro_ce: str = ""):
-        """
-        Actualiza el indicador principal (btn_modo_automatico) mostrando cuántos productos
-        tienen activo el modo automático en la planta operativa actual.
-        """
-        productos_activos = sorted(self.obtener_productos_automaticos_planta(self.nombre_planta))
-        cantidad_activos = len(productos_activos)
-
-        self.btn_modo_automatico.setEnabled(True)
-        if cantidad_activos > 0:
-            etiqueta = f"🟢 Auto ({cantidad_activos} prod)" if cantidad_activos == 1 else f"🟢 Auto ({cantidad_activos} prods)"
-            self._actualizar_estilo_toggle(self.btn_modo_automatico, True, texto_personalizado=etiqueta)
-            lista_txt = "\n".join(f"• {prod}" for prod in productos_activos)
-            self.btn_modo_automatico.setToolTip(
-                f"Productos en modo automático ({self.nombre_planta}):\n{lista_txt}\n\n"
-                f"Clic para abrir el Dashboard y activar/desactivar por producto."
-            )
-        else:
-            self._actualizar_estilo_toggle(self.btn_modo_automatico, False, texto_personalizado="⚪ Manual")
-            self.btn_modo_automatico.setToolTip(
-                "Ningún producto está en modo automático.\n"
-                "Clic para abrir el Dashboard y activar por producto en 'Salida Por Producto'."
-            )
 
     def _clave_orden_fifo_unidad(self, unidad_pendiente: dict) -> tuple:
         """
@@ -1845,7 +1990,7 @@ class VentanaBasculaMain(QMainWindow):
         unidades_por_ingresar_auto = max(0, capacidad_total - unidades_ocupadas_auto)
         espacios_disponibles_auto = max(0, capacidad_total - espacios_ocupados_auto)
 
-        return {
+        ocupacion = {
             "capacidad_total": capacidad_total,
             "max_fulles": max_fulles,
             "peso_full": peso_full,
@@ -1860,6 +2005,48 @@ class VentanaBasculaMain(QMainWindow):
             "espacios_ocupados_auto": espacios_ocupados_auto,
             "uni_por_ingresar_auto": unidades_por_ingresar_auto,
             "espacios_disponibles_auto": espacios_disponibles_auto,
+        }
+        exceso_actual = self._evaluar_exceso_linea(ocupacion)
+        ocupacion["esta_excedida"] = exceso_actual["esta_excedida"]
+        return ocupacion
+
+    @staticmethod
+    def _evaluar_exceso_linea(
+        ocupacion_linea: dict,
+        unidades_extra: int = 0,
+        fulles_extra: int = 0,
+    ) -> dict:
+        """
+        Evalúa si una línea supera su capacidad física (unidades, fulles o espacios ocupados),
+        opcionalmente sumando unidades/fulles adicionales seleccionados para llamado manual.
+        """
+        capacidad_total = int(ocupacion_linea.get("capacidad_total", 0))
+        max_fulles = int(ocupacion_linea.get("max_fulles", 0))
+        peso_full = int(ocupacion_linea.get("peso_full", 1))
+
+        total_unidades = int(ocupacion_linea.get("en_planta", 0)) + int(unidades_extra)
+        total_fulles = int(ocupacion_linea.get("fulles", 0)) + int(fulles_extra)
+        sencillos_extra = max(0, int(unidades_extra) - int(fulles_extra))
+        total_espacios = (
+            int(ocupacion_linea.get("espacios_usados", 0))
+            + (int(fulles_extra) * peso_full)
+            + sencillos_extra
+        )
+
+        excede_unidades = total_unidades > capacidad_total
+        excede_fulles = total_fulles > max_fulles
+        excede_espacios = total_espacios > capacidad_total
+
+        return {
+            "esta_excedida": excede_unidades or excede_fulles or excede_espacios,
+            "excede_unidades": excede_unidades,
+            "excede_fulles": excede_fulles,
+            "excede_espacios": excede_espacios,
+            "total_unidades": total_unidades,
+            "total_fulles": total_fulles,
+            "total_espacios": total_espacios,
+            "capacidad_total": capacidad_total,
+            "max_fulles": max_fulles,
         }
 
     # ==========================================================================
@@ -2095,14 +2282,26 @@ class VentanaBasculaMain(QMainWindow):
             self.frm_capacidad_lineas.setVisible(False)
             return
 
-        def _crear_frm_kpi_linea(titulo_borde: str, valor_num: int, color_num: str, bg_frm: str = "#F8FAFC") -> QGroupBox:
+        def _crear_frm_kpi_linea(
+            titulo_borde: str,
+            valor_num: int,
+            color_num: str,
+            bg_frm: str = "#F8FAFC",
+            border_color: str = "#94A3B8",
+            border_width: int = 1,
+            title_color: str = "#1E293B",
+            tooltip: str = "",
+        ) -> QGroupBox:
             """Crea una tarjeta QGroupBox con un indicador numérico grande para una línea de carga."""
             frm_kpi = QGroupBox(titulo_borde)
             frm_kpi.setStyleSheet(
-                f"QGroupBox {{ font-weight: bold; font-size: 12px; color: #334155; "
-                f"border: 1px solid #94A3B8; border-radius: 8px; margin-top: 9px; padding-top: 4px; background-color: {bg_frm}; }} "
-                f"QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; color: #1E293B; }}"
+                f"QGroupBox {{ font-weight: bold; font-size: 12px; color: {title_color}; "
+                f"border: {border_width}px solid {border_color}; border-radius: 8px; margin-top: 9px; "
+                f"padding-top: 4px; background-color: {bg_frm}; }} "
+                f"QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 6px; color: {title_color}; }}"
             )
+            if tooltip:
+                frm_kpi.setToolTip(tooltip)
             lay_kpi = QVBoxLayout(frm_kpi)
             lay_kpi.setContentsMargins(8, 2, 8, 4)
             lbl_num = QLabel(f"{valor_num}")
@@ -2115,6 +2314,14 @@ class VentanaBasculaMain(QMainWindow):
 
         for config_linea in lineas:
             ocupacion_linea = self._calcular_ocupacion_linea(config_linea)
+            esta_excedida = ocupacion_linea["esta_excedida"]
+            tooltip_excedida = (
+                f"⚠️ Línea excedida: {ocupacion_linea['en_planta']}/{ocupacion_linea['capacidad_total']} unidades en planta | "
+                f"Fulles: {ocupacion_linea['fulles']}/{ocupacion_linea['max_fulles']} | "
+                f"Espacios: {ocupacion_linea['espacios_usados']}/{ocupacion_linea['capacidad_total']}"
+                if esta_excedida
+                else ""
+            )
 
             # Solo en Planta Vito + granel mostramos el nombre de la línea de carga; en el resto (incl. Vito envasado) se oculta
             es_vito_granel = (
@@ -2122,12 +2329,21 @@ class VentanaBasculaMain(QMainWindow):
                 and str(config_linea.get("gpo", "")).strip().lower() == "granel"
             )
             if es_vito_granel:
-                grupo_box = QGroupBox(config_linea.get("nombre", "Línea"))
-                grupo_box.setStyleSheet(
-                    "QGroupBox { font-weight: bold; font-size: 12px; color: #0F172A; "
-                    "border: 1px solid #CBD5E1; border-radius: 8px; margin-top: 8px; padding-top: 6px; background: white; } "
-                    "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; }"
-                )
+                nombre_linea = config_linea.get("nombre", "Línea")
+                titulo_grupo = f"⚠️ {nombre_linea} (EXCEDIDA)" if esta_excedida else nombre_linea
+                grupo_box = QGroupBox(titulo_grupo)
+                if esta_excedida:
+                    grupo_box.setStyleSheet(
+                        "QGroupBox { font-weight: bold; font-size: 12px; color: #9C0006; "
+                        "border: 2px solid #DC2626; border-radius: 8px; margin-top: 8px; padding-top: 6px; background: #FFF5F5; } "
+                        "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; color: #9C0006; }"
+                    )
+                else:
+                    grupo_box.setStyleSheet(
+                        "QGroupBox { font-weight: bold; font-size: 12px; color: #0F172A; "
+                        "border: 1px solid #CBD5E1; border-radius: 8px; margin-top: 8px; padding-top: 6px; background: white; } "
+                        "QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; }"
+                    )
                 lay_box = QHBoxLayout(grupo_box)
                 lay_box.setContentsMargins(10, 4, 10, 6)
             else:
@@ -2146,20 +2362,45 @@ class VentanaBasculaMain(QMainWindow):
                 ocupacion_linea["capacidad_total"],
                 "#1E293B",
             )
-            frm_en_planta = _crear_frm_kpi_linea(
-                "Unidades en Planta",
-                ocupacion_linea["en_planta"],
-                "#0F766E",
-            )
+            if esta_excedida:
+                frm_en_planta = _crear_frm_kpi_linea(
+                    "⚠️ Unidades en Planta (EXCEDIDA)",
+                    ocupacion_linea["en_planta"],
+                    "#9C0006",
+                    bg_frm="#FFC7CE",
+                    border_color="#DC2626",
+                    border_width=2,
+                    title_color="#9C0006",
+                    tooltip=tooltip_excedida,
+                )
+            else:
+                frm_en_planta = _crear_frm_kpi_linea(
+                    "Unidades en Planta",
+                    ocupacion_linea["en_planta"],
+                    "#0F766E",
+                )
+
             uni_por_ingresar = ocupacion_linea["uni_por_ingresar"]
-            color_disp = "#15803D" if uni_por_ingresar > 0 else "#B91C1C"
-            bg_disp = "#F0FDF4" if uni_por_ingresar > 0 else "#FEF2F2"
-            frm_por_ingresar = _crear_frm_kpi_linea(
-                "Falta por Ingresar",
-                uni_por_ingresar,
-                color_disp,
-                bg_frm=bg_disp,
-            )
+            if esta_excedida:
+                frm_por_ingresar = _crear_frm_kpi_linea(
+                    "Falta por Ingresar",
+                    uni_por_ingresar,
+                    "#9C0006",
+                    bg_frm="#FFC7CE",
+                    border_color="#DC2626",
+                    border_width=2,
+                    title_color="#9C0006",
+                    tooltip=tooltip_excedida,
+                )
+            else:
+                color_disp = "#15803D" if uni_por_ingresar > 0 else "#B91C1C"
+                bg_disp = "#F0FDF4" if uni_por_ingresar > 0 else "#FEF2F2"
+                frm_por_ingresar = _crear_frm_kpi_linea(
+                    "Falta por Ingresar",
+                    uni_por_ingresar,
+                    color_disp,
+                    bg_frm=bg_disp,
+                )
 
             lay_box.addWidget(frm_capacidad, stretch=1)
             lay_box.addWidget(frm_en_planta, stretch=1)
@@ -2509,21 +2750,16 @@ class VentanaBasculaMain(QMainWindow):
             for (grupo_material, c_exp), conteo_seleccionado in seleccion_por_linea.items():
                 for config_linea in obtener_lineas_planta(self.nombre_planta, gpo=grupo_material, ce=c_exp):
                     ocupacion_linea = self._calcular_ocupacion_linea(config_linea)
-                    total_unidades = ocupacion_linea["en_planta"] + conteo_seleccionado["unidades"]
-                    total_fulles = ocupacion_linea["fulles"] + conteo_seleccionado["fulles"]
-                    sencillos_seleccionados = conteo_seleccionado["unidades"] - conteo_seleccionado["fulles"]
-                    total_espacios = (
-                        ocupacion_linea["espacios_usados"]
-                        + (conteo_seleccionado["fulles"] * ocupacion_linea["peso_full"])
-                        + sencillos_seleccionados
+                    exceso = self._evaluar_exceso_linea(
+                        ocupacion_linea,
+                        unidades_extra=conteo_seleccionado["unidades"],
+                        fulles_extra=conteo_seleccionado["fulles"],
                     )
-
-                    if (
-                        total_unidades > ocupacion_linea["capacidad_total"]
-                        or total_fulles > ocupacion_linea["max_fulles"]
-                        or total_espacios > ocupacion_linea["capacidad_total"]
-                    ):
-                        lineas_excedidas.append(config_linea.get("nombre", "Línea"))
+                    if exceso["esta_excedida"]:
+                        nombre_linea = config_linea.get("nombre", "Línea")
+                        lineas_excedidas.append(
+                            f"{nombre_linea} ({exceso['total_unidades']}/{exceso['capacidad_total']} uds)"
+                        )
 
             if lineas_excedidas:
                 nombres_lineas = ", ".join(dict.fromkeys(lineas_excedidas))
@@ -2633,7 +2869,7 @@ class VentanaBasculaMain(QMainWindow):
         - Actualiza vt16.parquet y consolida/enriquece 249.parquet (horas, turnos y modalidades).
         - Actualiza oferta_planta.parquet (1 vez al día).
         - Recarga datos desde 389_en_proceso.parquet para el tablero de báscula y el Dashboard 249.
-        - Se ejecuta en Modo Túnel / Fila Virtual para no colisionar con llamados VT02N ni nuevos arribos.
+        - Se ejecuta en Modo Túnel / Fila Virtual para no colisionar con llamados VT02N.
         """
         def _tareas_descargas_bascula():
             """Ejecuta en secuencia las descargas SAP (389, 249, VT16), actualiza parquets y recarga la UI."""
@@ -2709,34 +2945,52 @@ class VentanaBasculaMain(QMainWindow):
             _tareas_descargas_bascula,
         )
 
-    def cargar_df_249(self, fecha_str: str = None):
+    def cargar_df_249(self, fecha_str: str = None, recargar_parquet: bool = False):
         """
-        Lee '249.parquet', filtra por los códigos de centro de la planta activa
-        (self.session_data.planta_gui_codigos) y por la fecha seleccionada,
-        guarda el resultado en self.df_249 y actualiza el Dashboard.
+        Mantiene en memoria 'self.df_249_historico' acotado a los últimos 2 meses para la planta
+        activa del Dashboard (solo lee disco si recargar_parquet=True o cambió de planta) y
+        extrae al instante 'self.df_249' para la fecha seleccionada.
         """
         try:
-            self.dashboard_widget.date_picker.setMaximumDate(QDate.currentDate())
+            hoy_qdate = QDate.currentDate()
+            self.dashboard_widget.date_picker.setMinimumDate(hoy_qdate.addMonths(-2))
+            self.dashboard_widget.date_picker.setMaximumDate(hoy_qdate)
             if not fecha_str:
                 fecha_str = self.dashboard_widget.obtener_fecha_seleccionada_str()
 
             c_exp_dashboard = list(self.dashboard_widget.codigos_sap or self.session_data.planta_gui_codigos)
-            df_planta_actual = obtener_df_249(
-                codigos_planta=c_exp_dashboard,
-                fecha_sm=fecha_str,
-            )
+            clave_codigos = tuple(sorted(set(normalizar_codigos_c_exp(c_exp_dashboard))))
+
+            # Cargar 249.parquet (acotado a 2 meses atrás) solo cuando es necesario
+            if (
+                recargar_parquet
+                or self.df_249_historico.empty
+                or self._codigos_df_249_historico != clave_codigos
+            ):
+                self.df_249_historico = obtener_df_249(
+                    codigos_planta=c_exp_dashboard,
+                    fecha_sm=None,
+                    meses_atras=2,
+                )
+                self._codigos_df_249_historico = clave_codigos
+
+            if not self.df_249_historico.empty and "fch_sm_real" in self.df_249_historico.columns:
+                df_planta_actual = self.df_249_historico[
+                    self.df_249_historico["fch_sm_real"] == fecha_str
+                ].copy()
+            else:
+                df_planta_actual = pd.DataFrame()
 
             # Si en el arranque inicial hoy aún no tiene registros en 249.parquet,
             # seleccionamos automáticamente la fecha más reciente con salidas de la planta
             if df_planta_actual.empty and not self._auto_fecha_249_aplicada:
                 self._auto_fecha_249_aplicada = True
-                df_historico = obtener_df_249(
-                    codigos_planta=c_exp_dashboard,
-                    fecha_sm=None,
-                )
-                if not df_historico.empty and "fch_sm_real" in df_historico.columns:
+                if not self.df_249_historico.empty and "fch_sm_real" in self.df_249_historico.columns:
                     fechas_validas = sorted(
-                        [fecha for fecha in df_historico["fch_sm_real"].dropna().astype(str).unique() if fecha and fecha != "NaT"]
+                        [
+                            fecha for fecha in self.df_249_historico["fch_sm_real"].dropna().astype(str).unique()
+                            if fecha and fecha != "NaT"
+                        ]
                     )
                     if fechas_validas:
                         ultima_fecha = fechas_validas[-1]
@@ -2746,11 +3000,15 @@ class VentanaBasculaMain(QMainWindow):
                             self.dashboard_widget.date_picker.setDate(qdate_ultima)
                             self.dashboard_widget.date_picker.blockSignals(False)
                             fecha_str = ultima_fecha
-                            df_planta_actual = df_historico[df_historico["fch_sm_real"] == fecha_str].copy()
+                            df_planta_actual = self.df_249_historico[
+                                self.df_249_historico["fch_sm_real"] == fecha_str
+                            ].copy()
             else:
                 self._auto_fecha_249_aplicada = True
 
             self.df_249 = df_planta_actual
+            # Invalidar caché de pendientes al cambiar fecha, planta o recargar datos
+            self._cache_pendientes_vt16 = {"clave": None, "datos": []}
             metricas = self.calcular_metricas_dashboard_249(fecha_str=fecha_str)
             self.dashboard_widget.renderizar_metricas(metricas)
 
@@ -2791,7 +3049,7 @@ class VentanaBasculaMain(QMainWindow):
                     registro_nuevo["estatus"] = remisiones_llamadas[remision_id]
 
             self.datos_totales = nuevos_datos
-            self.cargar_df_249()
+            self.cargar_df_249(recargar_parquet=True)
             self.actualizar_interfaz_vista()
             self.evaluar_llamado_automatico()
 
@@ -2951,6 +3209,10 @@ class VentanaBasculaMain(QMainWindow):
             familia_producto = str(fila_producto["_fam_l"]).strip().lower()
             toneladas_producto = float(fila_producto["_ton_v"])
 
+            # Omitir productos sin oferta (> 0) para no mostrar materiales de otro centro con objetivo en 0
+            if toneladas_producto <= 0:
+                continue
+
             if familia_producto == "granel" or "BIG BAG" in nombre_producto:
                 productos_granel_bigbag[nombre_producto] = productos_granel_bigbag.get(nombre_producto, 0.0) + toneladas_producto
                 productos_del_centro = productos_granel_por_centro.setdefault(c_exp_producto, {})
@@ -3055,77 +3317,84 @@ class VentanaBasculaMain(QMainWindow):
         productos_pendientes_por_familia = {"ENVASADO_SIN_BIGBAG": set(), "GRANEL_Y_BIGBAG": set()}
         productos_pendientes_por_familia_centro = {}
 
-        # 4.1 Ya cargado (249.parquet) separado por 1_fch_planificacion (< fecha_referencia vs >= fecha_referencia)
+        # 4.1 Ya cargado (249.parquet) usando columna precalculada 'estatus_carga_tiempo'
         if not df_249.empty:
-            if "1_fch_planificacion" in df_249.columns:
-                fechas_planif_249 = pd.to_datetime(
-                    df_249["1_fch_planificacion"], format="mixed", dayfirst=True, errors="coerce"
-                ).dt.date
-                es_arribo_anterior_249 = fechas_planif_249.notna() & (fechas_planif_249 < fecha_referencia)
-                es_arribo_hoy_249 = fechas_planif_249.isna() | (fechas_planif_249 >= fecha_referencia)
+            if "estatus_carga_tiempo" in df_249.columns:
+                es_arribo_anterior_249 = df_249["estatus_carga_tiempo"].fillna("").astype(str) == "REZAGADO"
                 arribo_mas_1d += float(serie_toneladas[es_arribo_anterior_249].sum())
-                arribo_hoy += float(serie_toneladas[es_arribo_hoy_249].sum())
+                arribo_hoy += float(serie_toneladas[~es_arribo_anterior_249].sum())
+            elif "1_fch_planificacion" in df_249.columns:
+                fecha_ref_iso = fecha_referencia.strftime("%Y-%m-%d")
+                serie_planif_249 = df_249["1_fch_planificacion"].fillna("").astype(str).str.strip()
+                es_arribo_anterior_249 = (serie_planif_249 != "") & (serie_planif_249 < fecha_ref_iso)
+                arribo_mas_1d += float(serie_toneladas[es_arribo_anterior_249].sum())
+                arribo_hoy += float(serie_toneladas[~es_arribo_anterior_249].sum())
             else:
                 arribo_hoy += total_cargado
 
-        # 4.2 Pendiente de carga (389_en_proceso.parquet) cuando la fecha consultada es hoy
-        if fecha_referencia == ahora.date():
-            c_exp_session = set(normalizar_codigos_c_exp(self.session_data.planta_gui_codigos))
-            c_exp_dashboard_set = set(normalizar_codigos_c_exp(c_exp_dashboard))
-            if c_exp_dashboard_set == c_exp_session:
-                unidades_en_proceso_389 = self.datos_totales
+        # 4.2 Pendiente de carga al cierre de fecha_referencia (hoy o histórico)
+        #     en memoria usando self.df_249_historico precalculado + 389_en_proceso
+        fecha_ref_str = fecha_referencia.strftime("%Y-%m-%d")
+        c_exp_session = set(normalizar_codigos_c_exp(self.session_data.planta_gui_codigos))
+        c_exp_dashboard_norm = sorted(set(normalizar_codigos_c_exp(c_exp_dashboard)))
+        clave_cache = (fecha_ref_str, tuple(c_exp_dashboard_norm))
+
+        if self._cache_pendientes_vt16.get("clave") == clave_cache:
+            unidades_pendientes_fecha = self._cache_pendientes_vt16.get("datos", [])
+        else:
+            unidades_389_ref = self.datos_totales if set(c_exp_dashboard_norm) == c_exp_session else None
+            unidades_pendientes_fecha = obtener_pendientes_por_fecha_vt16(
+                fecha_str=fecha_ref_str,
+                codigos_planta=c_exp_dashboard,
+                ruta_base_drive=self.ruta_base_drive,
+                unidades_en_proceso_389=unidades_389_ref,
+                df_249_historico=self.df_249_historico,
+            )
+            self._cache_pendientes_vt16 = {"clave": clave_cache, "datos": unidades_pendientes_fecha}
+
+        for unidad_pendiente in unidades_pendientes_fecha:
+            toneladas_unidad = float(unidad_pendiente.get("toneladas", 0.0) or 0.0)
+            if toneladas_unidad <= 0:
+                continue
+
+            fecha_planificacion = parsear_fecha_sap(unidad_pendiente.get("fch_planif", ""))
+            es_arribo_anterior = bool(
+                fecha_planificacion is not None and fecha_planificacion.date() < fecha_referencia
+            )
+            if es_arribo_anterior:
+                arribo_mas_1d += toneladas_unidad
             else:
-                unidades_en_proceso_389 = obtener_tablero_389_en_proceso(
-                    codigos_planta=c_exp_dashboard,
-                    ruta_base_drive=self.ruta_base_drive,
+                arribo_hoy += toneladas_unidad
+
+            material_unidad_raw = str(unidad_pendiente.get("material", "")).strip().upper()
+            c_exp_unidad = str(unidad_pendiente.get("c_exp", "")).strip().upper()
+            grupo_material_unidad = str(unidad_pendiente.get("gpo_material", "")).strip().lower()
+
+            # Particularidad Planta Tula: separar GRANEL en GRANEL L1 (MX47) y GRANEL L2 (MX57)
+            segmentos_material = [
+                self._resolver_producto_operativo(segmento, c_exp_unidad)
+                for segmento in material_unidad_raw.split("/")
+                if segmento.strip()
+            ]
+            material_unidad = " / ".join(segmentos_material) if segmentos_material else material_unidad_raw
+
+            por_cargar_por_producto[material_unidad] = (
+                por_cargar_por_producto.get(material_unidad, 0.0) + toneladas_unidad
+            )
+            pendientes_centro = por_cargar_por_producto_centro.setdefault(c_exp_unidad, {})
+            pendientes_centro[material_unidad] = pendientes_centro.get(material_unidad, 0.0) + toneladas_unidad
+
+            for material_individual in segmentos_material:
+                clave_familia_pendiente = (
+                    "GRANEL_Y_BIGBAG"
+                    if (grupo_material_unidad == "granel" or "BIG BAG" in material_individual)
+                    else "ENVASADO_SIN_BIGBAG"
                 )
-
-            estatus_cargado = CATALOGO_ESTATUS_BASCULA["estatus_4"]["texto"].strip().lower()
-            estatus_despachado = CATALOGO_ESTATUS_BASCULA["estatus_5"]["texto"].strip().lower()
-            for unidad_en_proceso in unidades_en_proceso_389:
-                estatus_unidad = str(unidad_en_proceso.get("estatus", "")).strip().lower()
-                if estatus_unidad in (estatus_cargado, estatus_despachado):
-                    continue
-
-                toneladas_unidad = float(unidad_en_proceso.get("toneladas", 0.0))
-                fecha_planificacion = parsear_fecha_sap(unidad_en_proceso.get("fch_planif", ""))
-                es_arribo_anterior = bool(
-                    fecha_planificacion is not None and fecha_planificacion.date() < fecha_referencia
+                productos_pendientes_por_familia[clave_familia_pendiente].add(material_individual)
+                familias_pendientes_centro = productos_pendientes_por_familia_centro.setdefault(
+                    c_exp_unidad, {"ENVASADO_SIN_BIGBAG": set(), "GRANEL_Y_BIGBAG": set()}
                 )
-                if es_arribo_anterior:
-                    arribo_mas_1d += toneladas_unidad
-                else:
-                    arribo_hoy += toneladas_unidad
-
-                material_unidad_raw = str(unidad_en_proceso.get("material", "")).strip().upper()
-                c_exp_unidad = str(unidad_en_proceso.get("c_exp", "")).strip().upper()
-                grupo_material_unidad = str(unidad_en_proceso.get("gpo_material", "")).strip().lower()
-
-                # Particularidad Planta Tula: separar GRANEL en GRANEL L1 (MX47) y GRANEL L2 (MX57)
-                segmentos_material = [
-                    self._resolver_producto_operativo(segmento, c_exp_unidad)
-                    for segmento in material_unidad_raw.split("/")
-                    if segmento.strip()
-                ]
-                material_unidad = " / ".join(segmentos_material) if segmentos_material else material_unidad_raw
-
-                por_cargar_por_producto[material_unidad] = (
-                    por_cargar_por_producto.get(material_unidad, 0.0) + toneladas_unidad
-                )
-                pendientes_centro = por_cargar_por_producto_centro.setdefault(c_exp_unidad, {})
-                pendientes_centro[material_unidad] = pendientes_centro.get(material_unidad, 0.0) + toneladas_unidad
-
-                for material_individual in segmentos_material:
-                    clave_familia_pendiente = (
-                        "GRANEL_Y_BIGBAG"
-                        if (grupo_material_unidad == "granel" or "BIG BAG" in material_individual)
-                        else "ENVASADO_SIN_BIGBAG"
-                    )
-                    productos_pendientes_por_familia[clave_familia_pendiente].add(material_individual)
-                    familias_pendientes_centro = productos_pendientes_por_familia_centro.setdefault(
-                        c_exp_unidad, {"ENVASADO_SIN_BIGBAG": set(), "GRANEL_Y_BIGBAG": set()}
-                    )
-                    familias_pendientes_centro[clave_familia_pendiente].add(material_individual)
+                familias_pendientes_centro[clave_familia_pendiente].add(material_individual)
 
         total_arribado = arribo_mas_1d + arribo_hoy
         total_por_cargar = max(0.0, total_arribado - total_cargado)
@@ -3419,9 +3688,10 @@ class VentanaBasculaMain(QMainWindow):
             serie_materiales_filtrados = pd.Series(dtype=str)
 
         # Escala de objetivos y tendencia según Turno y Centro seleccionados
-        if filtro_centro != "TODOS" and filtro_centro in objetivo_por_centro:
-            objetivo_base_granel = float(objetivo_por_centro[filtro_centro].get("granel", 0.0))
-            objetivo_base_envasado = float(objetivo_por_centro[filtro_centro].get("envasado", 0.0))
+        if filtro_centro != "TODOS":
+            objetivo_centro_activo = objetivo_por_centro.get(filtro_centro, {})
+            objetivo_base_granel = float(objetivo_centro_activo.get("granel", 0.0))
+            objetivo_base_envasado = float(objetivo_centro_activo.get("envasado", 0.0))
             objetivos_envasado_activos = dict(
                 config_oferta.get("productos_envasado_por_centro", {}).get(filtro_centro, {})
             )
