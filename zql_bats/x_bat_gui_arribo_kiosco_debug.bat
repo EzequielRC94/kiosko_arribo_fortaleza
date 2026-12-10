@@ -1,5 +1,6 @@
 @echo off
 title Auto-Empaquetador Kiosco Arribos (Debug - Ligero)
+pushd "%~dp0.."
 echo ===================================================
 echo   Compilando Kiosco de Auto Arribo (Debug Ligero)
 echo   Modo: --onedir (carpeta) + --console
@@ -11,21 +12,24 @@ if exist dist\gui_arribo_kiosco rmdir /s /q dist\gui_arribo_kiosco
 if exist dist\gui_arribo_kiosco.exe del /q dist\gui_arribo_kiosco.exe
 if exist __pycache__ rmdir /s /q __pycache__
 if exist gui_arribo_kiosco.spec del /q gui_arribo_kiosco.spec
+if exist .spec\gui_arribo_kiosco.spec del /q .spec\gui_arribo_kiosco.spec
+if not exist .spec mkdir .spec
 
 echo.
 echo Verificando entorno Python y empaquetando con PyInstaller...
 if exist venv\Scripts\pyinstaller.exe (
     call venv\Scripts\activate.bat
-    pyinstaller --console --onedir --noconfirm --add-data "images;images" --hidden-import win32timezone --hidden-import openpyxl --exclude-module fastparquet --exclude-module cramjam --exclude-module fsspec --exclude-module PyQt5.QtQml --exclude-module PyQt5.QtQuick --exclude-module PyQt5.QtWebSockets --exclude-module tkinter --icon="images/logo_short_ico.ico" gui_arribo_kiosco.py
+    pyinstaller --specpath ./.spec --console --onedir --noconfirm --add-data "../images;images" --hidden-import win32timezone --hidden-import openpyxl --exclude-module fastparquet --exclude-module cramjam --exclude-module fsspec --exclude-module PyQt5.QtQml --exclude-module PyQt5.QtQuick --exclude-module PyQt5.QtWebSockets --exclude-module tkinter --icon="../images/logo_short_ico.ico" gui_arribo_kiosco.py
 ) else (
     echo [INFO] Usando PyInstaller del entorno global de Python...
-    pyinstaller --console --onedir --noconfirm --add-data "images;images" --hidden-import win32timezone --hidden-import openpyxl --exclude-module fastparquet --exclude-module cramjam --exclude-module fsspec --exclude-module PyQt5.QtQml --exclude-module PyQt5.QtQuick --exclude-module PyQt5.QtWebSockets --exclude-module tkinter --icon="images/logo_short_ico.ico" gui_arribo_kiosco.py
+    pyinstaller --specpath ./.spec --console --onedir --noconfirm --add-data "../images;images" --hidden-import win32timezone --hidden-import openpyxl --exclude-module fastparquet --exclude-module cramjam --exclude-module fsspec --exclude-module PyQt5.QtQml --exclude-module PyQt5.QtQuick --exclude-module PyQt5.QtWebSockets --exclude-module tkinter --icon="../images/logo_short_ico.ico" gui_arribo_kiosco.py
 )
 
 if %errorlevel% neq 0 (
     echo.
     echo [ERROR] La compilacion fallo con codigo %errorlevel%.
     pause
+    popd
     exit /b %errorlevel%
 )
 
@@ -36,6 +40,7 @@ if not exist "dist\gui_arribo_kiosco\gui_arribo_kiosco.exe" (
     echo [ALERTA] PyInstaller termino, pero NO existe dist\gui_arribo_kiosco\gui_arribo_kiosco.exe!
     echo          Verifica si el antivirus lo puso en cuarentena.
     pause
+    popd
     exit /b 1
 )
 
@@ -49,4 +54,5 @@ echo   Siguiente paso:
 echo   Copia la carpeta "dist\gui_arribo_kiosco" completa a:
 echo   ...\kiosko logistica cem - Documentos\app\
 echo ===================================================
+popd
 pause

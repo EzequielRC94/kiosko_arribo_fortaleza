@@ -1,5 +1,6 @@
 @echo off
 title Auto-Empaquetador Tablero Sala de Espera (Oficial - Sin Consola)
+pushd "%~dp0.."
 echo ===================================================
 echo   Compilando Tablero Sala de Espera (Oficial)
 echo   Modo: --onedir (carpeta) + --noconsole
@@ -11,21 +12,24 @@ if exist dist\gui_tablero_sala_espera rmdir /s /q dist\gui_tablero_sala_espera
 if exist dist\gui_tablero_sala_espera.exe del /q dist\gui_tablero_sala_espera.exe
 if exist __pycache__ rmdir /s /q __pycache__
 if exist gui_tablero_sala_espera.spec del /q gui_tablero_sala_espera.spec
+if exist .spec\gui_tablero_sala_espera.spec del /q .spec\gui_tablero_sala_espera.spec
+if not exist .spec mkdir .spec
 
 echo.
 echo Verificando entorno Python y empaquetando con PyInstaller...
 if exist venv\Scripts\pyinstaller.exe (
     call venv\Scripts\activate.bat
-    pyinstaller --noconsole --onedir --noconfirm --add-data "images;images" --hidden-import win32timezone --hidden-import openpyxl --collect-all fastparquet --collect-all cramjam --icon="images/logo_short_ico.ico" gui_tablero_sala_espera.py
+    pyinstaller --specpath ./.spec --noconsole --onedir --noconfirm --add-data "../images;images" --hidden-import win32timezone --hidden-import openpyxl --collect-all fastparquet --collect-all cramjam --icon="../images/logo_short_ico.ico" gui_tablero_sala_espera.py
 ) else (
     echo [INFO] Usando PyInstaller del entorno global de Python...
-    pyinstaller --noconsole --onedir --noconfirm --add-data "images;images" --hidden-import win32timezone --hidden-import openpyxl --collect-all fastparquet --collect-all cramjam --icon="images/logo_short_ico.ico" gui_tablero_sala_espera.py
+    pyinstaller --specpath ./.spec --noconsole --onedir --noconfirm --add-data "../images;images" --hidden-import win32timezone --hidden-import openpyxl --collect-all fastparquet --collect-all cramjam --icon="../images/logo_short_ico.ico" gui_tablero_sala_espera.py
 )
 
 if %errorlevel% neq 0 (
     echo.
     echo [ERROR] La compilacion fallo con codigo %errorlevel%.
     pause
+    popd
     exit /b %errorlevel%
 )
 
@@ -36,6 +40,7 @@ if not exist "dist\gui_tablero_sala_espera\gui_tablero_sala_espera.exe" (
     echo [ALERTA] PyInstaller termino, pero NO existe dist\gui_tablero_sala_espera\gui_tablero_sala_espera.exe!
     echo          Verifica si el antivirus lo puso en cuarentena.
     pause
+    popd
     exit /b 1
 )
 
@@ -49,4 +54,5 @@ echo   Siguiente paso:
 echo   Copia la carpeta "dist\gui_tablero_sala_espera" completa a:
 echo   ...\kiosko logistica cem - Documentos\app\
 echo ===================================================
+popd
 pause
