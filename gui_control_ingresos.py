@@ -18,7 +18,7 @@ from PyQt5.QtGui import QFont, QColor, QBrush, QIcon, QKeySequence, QPainter, QP
 from PyQt5.QtCore import Qt, QTimer, QSize, QDate, QRectF
 from prevent_sleep import evitar_bloqueo_windows, restaurar_energia_windows
 from manager_sap import SAPManager
-from manager_descargas import DescargasManager
+from manager_descargas import DescargasManager, evaluar_descarga_diaria
 from gui_selector_planta import configurar_icono_app, obtener_configuracion_inicial
 from session_data import SessionData
 from catalogos import (
@@ -745,7 +745,7 @@ class DashboardSalidasWidget(QWidget):
             }
             QPushButton:hover { background-color: #115E59; }
         """)
-        self.btn_sync_sap.clicked.connect(lambda: self.parent_win._robot_bascula(forzar_descargas=True))
+        self.btn_sync_sap.clicked.connect(self.parent_win.solicitar_sincronizacion_sap_manual)
 
         #header_layout.addWidget(self.lbl_titulo_planta)
         header_layout.addWidget(self.cmb_planta_seleccionada)
@@ -2859,49 +2859,168 @@ class VentanaBasculaMain(QMainWindow):
     # ==========================================================================
     # CARGA DE DATOS Y SINCRONIZACIÓN DE PARQUETS (389, 249, VT16, OFERTA)
     # ==========================================================================
+    def _consultar_validacion_archivos_bascula(self) -> dict:
+        """
+        Consulta evaluar_descarga_diaria en manager_descargas.py para cada uno de los
+        4 archivos operativos de Báscula (389 en_proceso, 389 pendientes, 249 hoy, VT16 mes).
+        """
+        hoy = datetime.now()
+        fecha_dia = hoy.strftime("%Y%m%d")
+        fecha_mes = hoy.strftime("%Y%m")
+        archivos_objetivo = [
+            ("ZSDMX389 (En Proceso)", os.path.join(self.ruta_base_drive, "zsdmx389", "en_proceso", f"ZSDMX389_en_proceso_{fecha_dia}.csv")),
+            ("ZSDMX389 (Pendientes)", os.path.join(self.ruta_base_drive, "zsdmx389", "pendientes", f"ZSDMX389_pendientes_{fecha_dia}.csv")),
+            ("ZSDMX249 (Hoy)", os.path.join(self.ruta_base_drive, "zsdmx249", f"zsdmx249_{fecha_dia}.xls")),
+            ("VT16 (Mes)", os.path.join(self.ruta_base_drive, "vt16", f"VT16_{fecha_mes}.xls")),
+        ]
+
+        alguno_requiere = False
+        antiguedades = []
+        resumen_lineas = []
+
+        for etiqueta, ruta_archivo in archivos_objetivo:
+            respuesta = evaluar_descarga_diaria(
+                ruta_archivo=ruta_archivo,
+                limite_minutos=self.intervalo_robot_minutos,
+            )
+            datos = respuesta.get("data") or {}
+            if datos.get("requiere_descarga", True):
+                alguno_requiere = True
+
+            if datos.get("existe"):
+                hora_mod = datos.get("ultima_actualizacion") or "--/--/---- --:--:--"
+                antiguedad_min = datos.get("antiguedad_min")
+                if antiguedad_min is not None:
+                    antiguedades.append(antiguedad_min)
+                    resumen_lineas.append(f"• {etiqueta}: {hora_mod} (hace {antiguedad_min:.1f} min)")
+                else:
+                    resumen_lineas.append(f"• {etiqueta}: {hora_mod}")
+            else:
+                resumen_lineas.append(f"• {etiqueta}: Sin archivo descargado hoy")
+
+        return {
+            "requiere_descarga": alguno_requiere,
+            "max_antiguedad_min": max(antiguedades) if antiguedades else None,
+            "resumen_lineas": resumen_lineas,
+        }
+
+    def solicitar_sincronizacion_sap_manual(self):
+        """
+        Muestra la fecha/hora de la última actualización de los archivos operativos (389/249/VT16)
+        y pregunta al usuario si desea forzar la descarga desde SAP (Sí / No).
+        """
+        estado_archivos = self._consultar_validacion_archivos_bascula()
+        detalle_actualizacion = "\n".join(estado_archivos["resumen_lineas"])
+        mensaje = (
+            f"Última actualización de archivos operativos:\n\n"
+            f"{detalle_actualizacion}\n\n"
+            f"¿Desea forzar la actualización desde SAP?"
+        )
+        respuesta = QMessageBox.question(
+            self,
+            "Actualizar SAP (249 / VT16 / 389)",
+            mensaje,
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if respuesta == QMessageBox.Yes:
+            self._robot_bascula(forzar_descargas=True)
+
     def _robot_bascula(self, forzar_descargas: bool = False):
         """
         Orquestación periódica del Robot de Báscula (cada 10 min):
-        - Descarga las remisiones EN PROCESO (ZSDMX389).
-        - Actualiza 389_en_proceso.parquet y 389_pendientes.parquet con CONFIG_389.
-        - Descarga los últimos 2 días (ayer y hoy) de ZSDMX249 (límite 10 min, o forzado si forzar_descargas=True).
-        - Descarga VT16 del mes en curso (límite 10 min, o forzado si forzar_descargas=True).
-        - Actualiza vt16.parquet y consolida/enriquece 249.parquet (horas, turnos y modalidades).
-        - Actualiza oferta_planta.parquet (1 vez al día).
-        - Recarga datos desde 389_en_proceso.parquet para el tablero de báscula y el Dashboard 249.
-        - Se ejecuta en Modo Túnel / Fila Virtual para no colisionar con llamados VT02N.
+        - En modo automático (forzar_descargas=False): consulta evaluar_descarga_diaria en
+          manager_descargas.py para cada archivo operativo (389, 249, VT16). Si todos tienen menos
+          de 10 minutos (ej. descargados por manager_robot.py u otra planta), omite llamadas a SAP
+          y solo refresca parquets y UI.
+        - Si algún archivo supera 10 minutos o si forzar_descargas=True, ejecuta las descargas
+          correspondientes en SAP en Modo Túnel / Fila Virtual y recarga parquets y UI.
         """
+        def _refrescar_parquets_y_ui_local():
+            """Sincroniza parquets locales y recarga el tablero y Dashboard sin consultar SAP."""
+            actualizar_parquet_zsdmx389(ruta_base_drive=self.ruta_base_drive)
+            actualizar_parquet_vt16()
+            actualizar_parquet_zsdmx249()
+            obtener_oferta_plantas(ruta_base_drive=self.ruta_base_drive, limite_minutos=999)
+            self.cargar_datos()
+
+        # En modo automático, evitar encolar/tocar SAP si todos los archivos son recientes (< 10 min)
+        if not forzar_descargas:
+            estado_archivos = self._consultar_validacion_archivos_bascula()
+            if not estado_archivos["requiere_descarga"]:
+                antiguedad_txt = (
+                    f"{estado_archivos['max_antiguedad_min']:.1f} min"
+                    if estado_archivos["max_antiguedad_min"] is not None
+                    else f"< {self.intervalo_robot_minutos} min"
+                )
+                print(
+                    f"ℹ️ [{datetime.now().strftime('%H:%M:%S')}] [ROBOT BÁSCULA - AUTOMÁTICO] "
+                    f"Archivos vigentes (máx. {antiguedad_txt} < {self.intervalo_robot_minutos} min). "
+                    f"Se omite descarga SAP y se refrescan datos locales."
+                )
+                try:
+                    _refrescar_parquets_y_ui_local()
+                    self.mostrar_mensaje_estado(
+                        msg=f"Datos refrescados desde archivos recientes ({antiguedad_txt}) sin consultar SAP",
+                        es_correcto=True,
+                    )
+                except Exception as error_local:
+                    print(
+                        f"⚠️ [{datetime.now().strftime('%H:%M:%S')}] [ROBOT BÁSCULA] "
+                        f"Error al refrescar parquets locales: {error_local}"
+                    )
+                return
+
         def _tareas_descargas_bascula():
             """Ejecuta en secuencia las descargas SAP (389, 249, VT16), actualiza parquets y recarga la UI."""
+            # Revalidar antigüedad al tomar turno en la fila virtual si es automático
+            if not forzar_descargas and not self._consultar_validacion_archivos_bascula()["requiere_descarga"]:
+                print(
+                    f"ℹ️ [{datetime.now().strftime('%H:%M:%S')}] [ROBOT BÁSCULA - AUTOMÁTICO] "
+                    f"Archivos ya actualizados recientemente (< {self.intervalo_robot_minutos} min). "
+                    f"Se omite descarga SAP."
+                )
+                try:
+                    _refrescar_parquets_y_ui_local()
+                except Exception as error_local:
+                    print(
+                        f"⚠️ [{datetime.now().strftime('%H:%M:%S')}] [ROBOT BÁSCULA] "
+                        f"Error al refrescar parquets locales: {error_local}"
+                    )
+                return
+
             if not self.sap_manager.validar_conexion():
                 return
             modo_texto = "FORZADO" if forzar_descargas else "AUTOMÁTICO"
-            print(f"⏳ [{time.strftime('%H:%M:%S')}] [ROBOT BÁSCULA - {modo_texto}] Iniciando actualización (ZSDMX389 + ZSDMX249 + VT16)...")
+            print(f"⏳ [{datetime.now().strftime('%H:%M:%S')}] [ROBOT BÁSCULA - {modo_texto}] Iniciando actualización (ZSDMX389 + ZSDMX249 + VT16)...")
             limite_minutos_efectivo = 0 if forzar_descargas else self.intervalo_robot_minutos
             try:
-                # 1. Descarga ZSDMX389 (En Proceso)
-                resultado_descarga_389 = self.manager_descargas.zsdmx389_robot(
+                # 1. Descarga ZSDMX389 (En Proceso y Pendientes)
+                resultado_descarga_389 = self.manager_descargas.descargar_zsdmx389(
                     self.ruta_base_drive,
                     tipo_descarga="ambos",
+                    limite_minutos=limite_minutos_efectivo,
+                    forzar=forzar_descargas,
                 )
 
                 # 1.1. Crear/Actualizar 389_en_proceso.parquet y 389_pendientes.parquet (CONFIG_389)
                 actualizar_parquet_zsdmx389(ruta_base_drive=self.ruta_base_drive)
 
-                # 2. Descarga ZSDMX249 (ayer y hoy -> dias_atras=1; hoy se fuerza con limite=0 si forzar_descargas=True, ayer se evalúa con limite_minutos)
-                resultado_descarga_249 = self.manager_descargas.zsdmx249_robot(
+                # 2. Descarga ZSDMX249 (ayer y hoy -> dias_atras=1)
+                resultado_descarga_249 = self.manager_descargas.descargar_zsdmx249(
                     self.ruta_base_drive,
                     dias_atras=1,
                     extension="xls",
                     limite_minutos=limite_minutos_efectivo,
-                    forzar=False,
+                    forzar=forzar_descargas,
                 )
 
                 # 3. Descarga VT16 (mes en curso)
-                resultado_descarga_vt16 = self.manager_descargas.vt16_robot(
+                resultado_descarga_vt16 = self.manager_descargas.descargar_vt16(
                     self.ruta_base_drive,
                     extension="xls",
                     limite_minutos=limite_minutos_efectivo,
+                    forzar=forzar_descargas,
                 )
 
                 # 4. Actualizar vt16.parquet primero para que el cruce de 249.parquet tome los datos en vivo
@@ -2913,9 +3032,9 @@ class VentanaBasculaMain(QMainWindow):
                 # 6. Actualizar oferta_planta.parquet (validando limite_minutos=999 -> solo 1 vez por día)
                 obtener_oferta_plantas(ruta_base_drive=self.ruta_base_drive, limite_minutos=999)
 
-                descarga_389_ok = resultado_descarga_389.get("estatus", False)
-                descarga_249_ok = resultado_descarga_249.get("estatus", False)
-                descarga_vt16_ok = resultado_descarga_vt16.get("estatus", False)
+                descarga_389_ok = resultado_descarga_389.get("success", False)
+                descarga_249_ok = resultado_descarga_249.get("success", False)
+                descarga_vt16_ok = resultado_descarga_vt16.get("success", False)
 
                 # Recargar datos de la vista activa (desde 389_en_proceso.parquet) y del Dashboard 249
                 self.cargar_datos()
@@ -2928,17 +3047,17 @@ class VentanaBasculaMain(QMainWindow):
                 else:
                     errores_descarga = []
                     if not descarga_389_ok:
-                        errores_descarga.append(f"389: {resultado_descarga_389.get('msg', 'Error')}")
+                        errores_descarga.append(f"389: {resultado_descarga_389.get('message', 'Error')}")
                     if not descarga_249_ok:
-                        errores_descarga.append(f"249: {resultado_descarga_249.get('msg', 'Error')}")
+                        errores_descarga.append(f"249: {resultado_descarga_249.get('message', 'Error')}")
                     if not descarga_vt16_ok:
-                        errores_descarga.append(f"VT16: {resultado_descarga_vt16.get('msg', 'Error')}")
+                        errores_descarga.append(f"VT16: {resultado_descarga_vt16.get('message', 'Error')}")
                     mensaje_error = " | ".join(errores_descarga)
-                    print(f"⚠️ [{time.strftime('%H:%M:%S')}] Aviso en robot SAP: {mensaje_error}")
+                    print(f"⚠️ [{datetime.now().strftime('%H:%M:%S')}] Aviso en robot SAP: {mensaje_error}")
                     self.mostrar_mensaje_estado(msg=mensaje_error, es_correcto=False)
 
             except Exception as error_bascula:
-                print(f"⚠️ [{time.strftime('%H:%M:%S')}] Error crítico en ejecución de báscula: {error_bascula}")
+                print(f"⚠️ [{datetime.now().strftime('%H:%M:%S')}] Error crítico en ejecución de báscula: {error_bascula}")
 
         self.sap_manager.ejecutar_o_encolar(
             "Robot Báscula: ZSDMX389 + ZSDMX249 + VT16",
@@ -3844,6 +3963,20 @@ class VentanaBasculaMain(QMainWindow):
         # Aplicamos el color y mandamos el texto a la pantalla
         self.statusBar().setStyleSheet(estilo)
         self.statusBar().showMessage(msg, 10000) # El 10000 indica que el mensaje se borrará solo a los 10 segundos
+
+    def closeEvent(self, event):
+        """Detiene el temporizador del robot y restaura la configuración de energía de Windows al cerrar."""
+        try:
+            if hasattr(self, "timer_robot_sap") and self.timer_robot_sap.isActive():
+                self.timer_robot_sap.stop()
+        except Exception:
+            pass
+        try:
+            restaurar_energia_windows()
+            print(f"ℹ️ [{datetime.now().strftime('%H:%M:%S')}] [ENERGÍA] Configuración de energía de Windows restaurada.")
+        except Exception as error_energia:
+            print(f"⚠️ [{datetime.now().strftime('%H:%M:%S')}] [ENERGÍA] Error al restaurar energía: {error_energia}")
+        event.accept()
 
 
 if __name__ == "__main__":

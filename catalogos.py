@@ -273,36 +273,22 @@ CATALOGO_PLANTAS = {
 # ==============================================================================
 CATALOGO_MATERIALES = {
     # --- envasado ---
-    "1321185": {"desc_nom_corto": "PATRIA 50",       "grupo": "envasado", "bg": "#00C4DE", "fg": "#000000"},
-    "41303":   {"desc_nom_corto": "BCO 50",          "grupo": "envasado", "bg": "#D664FA", "fg": "#000000"},
-    "41304":   {"desc_nom_corto": "BCO 25",          "grupo": "envasado", "bg": "#FAB4FA", "fg": "#000000"},
-    "41309":   {"desc_nom_corto": "MORTERO UL",      "grupo": "envasado", "bg": "#FFBA82", "fg": "#000000"},
-    "41320":   {"desc_nom_corto": "FORTALEZA RS 50", "grupo": "envasado", "bg": "#46C8D7", "fg": "#000000"},
-    "41321":   {"desc_nom_corto": "MAGNO RS 50",     "grupo": "envasado", "bg": "#228B22", "fg": "#FFFFFF"},
-    "41336":   {"desc_nom_corto": "FORTALEZA 50",    "grupo": "envasado", "bg": "#46C8D7", "fg": "#000000"},
-    "41337":   {"desc_nom_corto": "MORTERO FZ 50",   "grupo": "envasado", "bg": "#F79646", "fg": "#000000"},
-    "1319772": {"desc_nom_corto": "ESTUCO",          "grupo": "envasado", "bg": "#C8EBC8", "fg": "#000000"},
-    "1330688": {"desc_nom_corto": "FORTALEZA RS 25", "grupo": "envasado", "bg": "#A0F0F5", "fg": "#000000"},
-    "1330691": {"desc_nom_corto": "MORTERO FZ 25",   "grupo": "envasado", "bg": "#FFD2A0", "fg": "#000000"},
-    "1330689": {"desc_nom_corto": "MAGNO RS 25",     "grupo": "envasado", "bg": "#AAE1AA", "fg": "#000000"},
-    "1330690": {"desc_nom_corto": "FORTALEZA 25",    "grupo": "envasado", "bg": "#A0F0F5", "fg": "#000000"},
-    "1331169": {"desc_nom_corto": "MAGNO 25",        "grupo": "envasado", "bg": "#96EB96", "fg": "#000000"},
-    "1331156": {"desc_nom_corto": "MAGNO 50",        "grupo": "envasado", "bg": "#00B050", "fg": "#000000"},
-    "1331390": {"desc_nom_corto": "PATRIA 50",       "grupo": "envasado", "bg": "#00C4DE", "fg": "#000000"},
-    "1331391": {"desc_nom_corto": "PATRIA 25",       "grupo": "envasado", "bg": "#A0EBFA", "fg": "#000000"},
-    "41307":   {"desc_nom_corto": "BCO 25_MZ",       "grupo": "envasado", "bg": "#FAB4FA", "fg": "#000000"},
-    "1330641": {"desc_nom_corto": "RS 42.6",         "grupo": "granel",   "bg": "#A24E56", "fg": "#FFFFFF"},
-
-    # --- granel --- (Colores extraídos de tu lógica VBA)
-    "974360":  {"desc_nom_corto": "BCO GRANEL",     "grupo": "granel", "bg": "#CA2BFA", "fg": "#FFFFFF"}, # 
-    "974527":  {"desc_nom_corto": "GRANEL RS",      "grupo": "granel", "bg": "#A24E56", "fg": "#FFFFFF"}, # Vino tinto
-    "974531":  {"desc_nom_corto": "GRANEL",         "grupo": "granel", "bg": "#5E1B21", "fg": "#FFFFFF"}, # Rojo oscuro (Granel L2)
-    "981035":  {"desc_nom_corto": "GRANEL MEXALIT", "grupo": "granel", "bg": "#8C4EA2", "fg": "#FFFFFF"}, # Morado oscuro
-
+    "1321185": {"desc_nom_corto": "PATRIA 50",       "grupo": "envasado", "subgrupo": "grises",     "familia": "patrias",       "presentacion": "50 kg", "bg": "#00C4DE", "fg": "#000000"},
+    "41303":   {"desc_nom_corto": "BCO 50",          "grupo": "envasado", "subgrupo": "blancos",    "familia": "blancos",       "presentacion": "50 kg", "bg": "#D664FA", "fg": "#000000"},
+    "41304":   {"desc_nom_corto": "BCO 25",          "grupo": "envasado", "subgrupo": "blancos",    "familia": "blancos",       "presentacion": "25 kg", "bg": "#FAB4FA", "fg": "#000000"},
+    "41309":   {"desc_nom_corto": "MORTERO UL",      "grupo": "envasado", "subgrupo": "morteros",   "familia": "morteros",      "presentacion": "25 kg", "bg": "#FFBA82", "fg": "#000000"},
+    "41320":   {"desc_nom_corto": "FORTALEZA RS 50", "grupo": "envasado", "subgrupo":"grises",      "familia": "fortalezas",    "presentacion": "50 kg", "bg": "#46C8D7", "fg": "#000000"},
+    "41321":   {"desc_nom_corto": "MAGNO RS 50",     "grupo":"envasado",  'subgrupo': 'grises',     'familia': 'magnos',        'presentacion': '50 kg', 'bg': '#228B22', 'fg': '#FFFFFF'},
+    "41336":   {"desc_nom_corto": "FORTALEZA 50",    "grupo": "envasado", "subgrupo": "grises",     "familia": "fortalezas",    "presentacion": "50 kg", "bg": "#46C8D7", "fg": "#000000"},
+    "1330689": {"desc_nom_corto": "MAGNO RS 25",     "grupo": "envasado", "subgrupo": "grises",     "familia": "magnos",        "presentacion": "25 kg", "bg": "#AAE1AA", "fg": "#000000"},
+    "1330690": {"desc_nom_corto": "FORTALEZA 25",    "grupo": "envasado", "subgrupo": "grises",     "familia": "fortalezas",    "presentacion": "25 kg", "bg": "#A0F0F5", "fg": "#000000"},
+    "1331391": {"desc_nom_corto": "PATRIA 25",       "grupo": "envasado", "subgrupo": "grises",     "familia": "patrias",       "presentacion": "25 kg", "bg": "#A0EBFA", "fg": "#000000"},
+    '974531':  {'desc_nom_corto': 'GRANEL',         'grupo': 'granel', 'subgrupo': 'grises', 'bg': '#5E1B21', 'fg': '#FFFFFF'}, # Rojo oscuro (Granel L2)
+    "981035":  {"desc_nom_corto": "GRANEL MEXALIT", "grupo": "granel", "subgrupo": "grises", "bg": "#A24E56", "fg": "#FFFFFF"}, # Vino tinto (Granel L1)
     # --- BIG BAG ---
-    "41335":   {"desc_nom_corto": "BIG BAG",        "grupo": "envasado", "bg": "#00B0F0", "fg": "#000000"}, # Azul cielo intenso
-    "1319631": {"desc_nom_corto": "BIG BAG RS",     "grupo": "envasado", "bg": "#00B0F0", "fg": "#000000"},
-    
+    "41335":   {"desc_nom_corto": "BIG BAG",        "grupo": "envasado", "subgrupo": "grises", "bg": "#00B0F0", "fg": "#000000"}, # Azul cielo intenso
+    "1319631": {"desc_nom_corto": "BIG BAG RS",     "grupo": "envasado", "subgrupo": "grises", "bg": "#00B0F0", "fg": "#000000"},
+
     # --- SACOS / INSUMOS --- (Color Gris Estándar para todos)
     "85901":   {"desc_nom_corto": "SACO BCO25",         "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
     "85903":   {"desc_nom_corto": "SACO M FZ50",        "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},

@@ -811,15 +811,15 @@ class AppWindow(QMainWindow):
 
             print(f"[{time.strftime('%H:%M:%S')}]⏳ [ROBOT] Iniciando actualización programada de ZSDMX389 (Pendientes)...")
             try:
-                resultado = self.manager_descargas.zsdmx389_robot(self.session_data.ruta_base_drive, tipo_descarga="pendientes")
-                estatus_descarga = resultado.get("estatus")
+                resultado = self.manager_descargas.descargar_zsdmx389(self.session_data.ruta_base_drive, tipo_descarga="pendientes")
+                estatus_descarga = resultado.get("success", False)
                 
                 if estatus_descarga:
-                    msg = resultado.get("msg", "")
+                    msg = resultado.get("message", "")
                     self.mostrar_mensaje_estado(msg=msg, es_correcto=True)
                     print(f"✅ [{time.strftime('%H:%M:%S')}] Descarga exitosa: {msg}")
                 else:
-                    msg_error = resultado.get("msg", "Error desconocido")
+                    msg_error = resultado.get("message", "Error desconocido")
                     print(f"⚠️ [{time.strftime('%H:%M:%S')}] El robot reportó un fallo: {msg_error}")
                     self.mostrar_mensaje_estado(msg=msg_error, es_correcto=False)
                     

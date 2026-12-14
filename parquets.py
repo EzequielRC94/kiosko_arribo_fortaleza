@@ -6,9 +6,9 @@ import re
 from datetime import datetime
 import pandas as pd
 
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+if sys.stdout and hasattr(sys.stdout, "reconfigure"): #stdout
     sys.stdout.reconfigure(encoding="utf-8")
-if sys.stderr and hasattr(sys.stderr, "reconfigure"):
+if sys.stderr and hasattr(sys.stderr, "reconfigure"): #stderr
     sys.stderr.reconfigure(encoding="utf-8")
 
 
@@ -163,6 +163,9 @@ CONFIG_249 = {
     "columnas_extra": [
         "material_familia",
         "material_nom_corto",
+        "material_subgrupo",
+        "material_subfamilia",
+        "material_presentacion",
         "1_fch_planificacion",
         "1_hr_planificacion",
         "4_fch_fin_carga",
@@ -628,8 +631,15 @@ def enriquecer_249(df_249: pd.DataFrame = None) -> pd.DataFrame | dict:
        y usa 'gpo_mat' (F06 = envasado, F07 = granel) como respaldo si no está en el catálogo.
     2. Genera 'material_nom_corto': cruza 'material_cod' con CATALOGO_MATERIALES['desc_nom_corto']
        y usa 'material_nom' como respaldo.
-    3. Cruza con 'vt16.parquet' mediante 'transporte' para traer:
-       '4_fch_fin_carga', '4_hr_fin_carga', '5_hr_despacho_exp', 'modalidad' y calcular 'turno_salida'.
+    3. Genera 'material_subgrupo': cruza 'material_cod' con CATALOGO_MATERIALES['subgrupo']
+       (cadena vacía si el material no tiene subgrupo configurado).
+    4. Genera 'material_subfamilia': cruza 'material_cod' con CATALOGO_MATERIALES['familia']
+       (cadena vacía si el material no tiene familia configurada).
+    5. Genrea 'material_presentacion': cruza 'material_cod' con CATALOGO_MATERIALES['presentacion']
+       (cadena vacía si el material no tiene presentación configurada).
+    6. Cruza con 'vt16.parquet' mediante 'transporte' para traer:
+       '1_fch_planificacion', '1_hr_planificacion', '4_fch_fin_carga', '4_hr_fin_carga',
+       '5_hr_despacho_exp', 'modalidad' y calcular 'turno_salida' y 'estatus_carga_tiempo'.
     """
     from catalogos import CATALOGO_MATERIALES
 
@@ -652,7 +662,8 @@ def enriquecer_249(df_249: pd.DataFrame = None) -> pd.DataFrame | dict:
         return df_249
 
     # ------------------------------------------------------------------
-    # A. PASO 0: COLUMNA 'material_familia' Y 'material_nom_corto'
+    # A. PASO 0: COLUMNAS DE CATÁLOGO DE MATERIALES
+    #    ('material_familia', 'material_nom_corto', 'material_subgrupo', 'material_subfamilia')
     # ------------------------------------------------------------------
     mapa_grupo = {
         str(k).strip().lstrip("0"): str(v.get("grupo", "")).strip().lower()
@@ -662,14 +673,30 @@ def enriquecer_249(df_249: pd.DataFrame = None) -> pd.DataFrame | dict:
         str(k).strip().lstrip("0"): str(v.get("desc_nom_corto", "")).strip()
         for k, v in CATALOGO_MATERIALES.items()
     }
+    mapa_subgrupo = {
+        str(k).strip().lstrip("0"): str(v.get("subgrupo", "")).strip().lower()
+        for k, v in CATALOGO_MATERIALES.items()
+    }
+    mapa_subfamilia = {
+        str(k).strip().lstrip("0"): str(v.get("familia", "")).strip().lower()
+        for k, v in CATALOGO_MATERIALES.items()
+    }
+
+    mapa_presentacion = {
+        str(k).strip().lstrip("0"): str(v.get("presentacion", "")).strip().lower()
+        for k, v in CATALOGO_MATERIALES.items()
+    }
 
     cod_norm = (
         _normalizar_serie_transporte(df_249["material_cod"])
         if "material_cod" in df_249.columns
         else pd.Series("", index=df_249.index)
     )
-    fam_cat = cod_norm.map(mapa_grupo)
-
+    serie_grupo_catalogo = cod_norm.map(mapa_grupo)
+    serie_subgrupo_catalogo = cod_norm.map(mapa_subgrupo)
+    serie_subfamilia_catalogo = cod_norm.map(mapa_subfamilia)
+    serie_presentacion_catalogo = cod_norm.map(mapa_presentacion)
+    
     gpo_raw = (
         df_249["gpo_mat"].fillna("").astype(str).str.strip().str.upper()
         if "gpo_mat" in df_249.columns
@@ -677,8 +704,13 @@ def enriquecer_249(df_249: pd.DataFrame = None) -> pd.DataFrame | dict:
     )
     fam_respaldo = gpo_raw.map({"F06": "envasado", "F07": "granel"}).fillna("otro")
 
-    df_249["material_familia"] = fam_cat.where(fam_cat.notna() & (fam_cat != ""), fam_respaldo).str.lower()
-
+    df_249["material_familia"] = serie_grupo_catalogo.where(
+        serie_grupo_catalogo.notna() & (serie_grupo_catalogo != ""),
+        fam_respaldo,
+    ).str.lower()
+    df_249["material_subgrupo"] = serie_subgrupo_catalogo.fillna("").astype(str).str.strip().str.lower()
+    df_249["material_subfamilia"] = serie_subfamilia_catalogo.fillna("").astype(str).str.strip().str.lower()
+    df_249["material_presentacion"] = serie_presentacion_catalogo.fillna("").astype(str).str.strip().str.lower()
     nom_cat = cod_norm.map(mapa_nom_corto)
     nom_respaldo = (
         df_249["material_nom"].fillna("").astype(str).str.strip()
@@ -1703,6 +1735,8 @@ def obtener_df_249(
     cols_requeridas = {
         "material_familia",
         "material_nom_corto",
+        "material_subgrupo",
+        "material_subfamilia",
         "turno_salida",
         "modalidad",
         "1_fch_planificacion",
@@ -1769,7 +1803,7 @@ def obtener_df_vt16(codigos_planta: list = None) -> pd.DataFrame:
 def obtener_oferta_plantas(ruta_base_drive: str = None, limite_minutos: int = 999) -> dict:
     """
     Genera y actualiza 'oferta_planta.parquet' siguiendo el flujo data -> parquet -> gui:
-    1. Valida mediante _requiere_descarga(archivo_parquet, limite_minutos=999) si el parquet
+    1. Valida mediante evaluar_descarga_diaria(archivo_parquet, limite_minutos=999) si el parquet
        necesita actualizarse (una vez por día).
     2. Si requiere actualización, lee '{ruta_base_drive}\\oferta_plantas\\oferta_plantas.xlsx'
        (hoja 'oferta_plantas').
@@ -1780,7 +1814,7 @@ def obtener_oferta_plantas(ruta_base_drive: str = None, limite_minutos: int = 99
     5. Guarda la tabla limpia y enriquecida en 'oferta_planta.parquet' (sin cálculos de agregación).
     """
     from catalogos import CATALOGO_PLANTAS, CATALOGO_MATERIALES
-    from manager_descargas import _requiere_descarga
+    from manager_descargas import evaluar_descarga_diaria
 
     rutas_oferta = obtener_rutas_transaccion("oferta_planta")
     archivo_parquet = rutas_oferta["archivo_parquet"]
@@ -1792,7 +1826,7 @@ def obtener_oferta_plantas(ruta_base_drive: str = None, limite_minutos: int = 99
     ruta_excel = os.path.join(ruta_base_drive, "oferta_plantas", "oferta_plantas.xlsx")
 
     # 1. Analizar si realmente requiere actualizar el parquet (por defecto limite_minutos=999 -> 1 vez al día)
-    if not _requiere_descarga(archivo_parquet, limite_minutos=limite_minutos):
+    if not evaluar_descarga_diaria(archivo_parquet, limite_minutos=limite_minutos)["data"]["requiere_descarga"]:
         return {
             "estatus": True,
             "msg": "oferta_planta.parquet vigente (actualizado hoy).",

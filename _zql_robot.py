@@ -87,51 +87,51 @@ def rutina_diaria(dias_atras: int = 5, ruta_base_drive: str = None):
         print(f"[AVISO] Error actualizando Parquets de catálogos: {e_cat}")
 
     # 1. ZSDMX389 (pendientes y en proceso)
-    print("\n▶ [1/5] Ejecutando: zsdmx389_robot (tipo_descarga='ambos')...")
+    print("\n▶ [1/5] Ejecutando: descargar_zsdmx389 (tipo_descarga='ambos')...")
     try:
-        res_389 = manager.zsdmx389_robot(ruta_base_drive=ruta_base_drive, tipo_descarga="ambos")
-        print(f"Resultado zsdmx389_robot:\n{json.dumps(res_389, indent=4, ensure_ascii=False)}")
+        res_389 = manager.descargar_zsdmx389(ruta_base_drive=ruta_base_drive, tipo_descarga="ambos")
+        print(f"Resultado descargar_zsdmx389:\n{json.dumps(res_389, indent=4, ensure_ascii=False)}")
     except Exception as e_389:
-        print(f"[ERROR] En zsdmx389_robot: {e_389}")
+        print(f"[ERROR] En descargar_zsdmx389: {e_389}")
 
     # 2. ZSDMX249 (hoy a -3 días, XLS)
-    print(f"\n▶ [2/5] Ejecutando: zsdmx249_robot (dias_atras={dias_atras}, extension='xls')...")
+    print(f"\n▶ [2/5] Ejecutando: descargar_zsdmx249 (dias_atras={dias_atras}, extension='xls')...")
     try:
-        res_249 = manager.zsdmx249_robot(ruta_base_drive=ruta_base_drive, dias_atras=dias_atras, extension="xls")
-        print(f"Resultado zsdmx249_robot:\n{json.dumps(res_249, indent=4, ensure_ascii=False)}")
+        res_249 = manager.descargar_zsdmx249(ruta_base_drive=ruta_base_drive, dias_atras=dias_atras, extension="xls")
+        print(f"Resultado descargar_zsdmx249:\n{json.dumps(res_249, indent=4, ensure_ascii=False)}")
     except Exception as e_249:
-        print(f"[ERROR] En zsdmx249_robot: {e_249}")
+        print(f"[ERROR] En descargar_zsdmx249: {e_249}")
 
     # 3. ZSDMX267 (hoy a -3 días, XLS)
-    print(f"\n▶ [3/5] Ejecutando: zsdmx267_robot (dias_atras={dias_atras}, extension='xls')...")
+    print(f"\n▶ [3/5] Ejecutando: descargar_zsdmx267 (dias_atras={dias_atras}, extension='xls')...")
     try:
-        res_267 = manager.zsdmx267_robot(ruta_base_drive=ruta_base_drive, dias_atras=dias_atras, 
+        res_267 = manager.descargar_zsdmx267(ruta_base_drive=ruta_base_drive, dias_atras=dias_atras, 
                                          extension="xls", forzar=True)
-        print(f"Resultado zsdmx267_robot:\n{json.dumps(res_267, indent=4, ensure_ascii=False)}")
+        print(f"Resultado descargar_zsdmx267:\n{json.dumps(res_267, indent=4, ensure_ascii=False)}")
     except Exception as e_267:
-        print(f"[ERROR] En zsdmx267_robot: {e_267}")
+        print(f"[ERROR] En descargar_zsdmx267: {e_267}")
 
     # 4. VT16 (mes en curso / últimos días, XLS)
-    print(f"\n▶ [4/5] Ejecutando: vt16_robot (extension='xls')...")
+    print(f"\n▶ [4/5] Ejecutando: descargar_vt16 (extension='xls')...")
     for mes_param in meses_a_procesar:
         etiqueta_mes = f"mes {mes_param}" if mes_param else "mes en curso"
         print(f"  [VT16] Procesando {etiqueta_mes}...")
         try:
-            res_vt16 = manager.vt16_robot(ruta_base_drive=ruta_base_drive, mes=mes_param, extension="xls")
-            print(f"  Resultado vt16_robot ({etiqueta_mes}):\n{json.dumps(res_vt16, indent=4, ensure_ascii=False)}")
+            res_vt16 = manager.descargar_vt16(ruta_base_drive=ruta_base_drive, mes=mes_param, extension="xls")
+            print(f"  Resultado descargar_vt16 ({etiqueta_mes}):\n{json.dumps(res_vt16, indent=4, ensure_ascii=False)}")
         except Exception as e_vt16:
-            print(f"  [ERROR] En vt16_robot ({etiqueta_mes}): {e_vt16}")
+            print(f"  [ERROR] En descargar_vt16 ({etiqueta_mes}): {e_vt16}")
 
     # 5. FBL4N (mes en curso / últimos días, XLS)
-    print(f"\n▶ [5/5] Ejecutando: fbl4n_robot (extension='xls')...")
+    print(f"\n▶ [5/5] Ejecutando: descargar_fbl4n (extension='xls')...")
     for mes_param in meses_a_procesar:
         etiqueta_mes = f"mes {mes_param}" if mes_param else "mes en curso"
         print(f"  [FBL4N] Procesando {etiqueta_mes}...")
         try:
-            res_fbl4n = manager.fbl4n_robot(ruta_base_drive=ruta_base_drive, mes=mes_param, extension="xls")
-            print(f"  Resultado fbl4n_robot ({etiqueta_mes}):\n{json.dumps(res_fbl4n, indent=4, ensure_ascii=False)}")
+            res_fbl4n = manager.descargar_fbl4n(ruta_base_drive=ruta_base_drive, mes=mes_param, extension="xls")
+            print(f"  Resultado descargar_fbl4n ({etiqueta_mes}):\n{json.dumps(res_fbl4n, indent=4, ensure_ascii=False)}")
         except Exception as e_fbl4n:
-            print(f"  [ERROR] En fbl4n_robot ({etiqueta_mes}): {e_fbl4n}")
+            print(f"  [ERROR] En descargar_fbl4n ({etiqueta_mes}): {e_fbl4n}")
 
     # 6. Actualización de Parquets operativos (vt16 -> 389 -> 249 -> 267 -> fbl4n)
     print(f"\n▶ [6/6] Actualizando Parquets operativos (vt16, 389, 249, 267 y fbl4n)...")
@@ -182,13 +182,13 @@ def reprocesar_zsdmx249_rango(
     print("=" * 70)
 
     manager = DescargasManager()
-    res_249 = manager.zsdmx249_robot(
+    res_249 = manager.descargar_zsdmx249(
         ruta_base_drive=ruta_base_drive,
         dias_atras=dias_atras,
         extension="xls",
         forzar=True,
     )
-    print(f"Resultado zsdmx249_robot:\n{json.dumps(res_249, indent=4, ensure_ascii=False)}")
+    print(f"Resultado descargar_zsdmx249:\n{json.dumps(res_249, indent=4, ensure_ascii=False)}")
 
     res_pq = None
     if actualizar_parquet:

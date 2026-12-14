@@ -10,8 +10,10 @@ en modo `"ventanilla"`:
   - Plan C: Contingencia local (`389_pendientes` vía `parquets.obtener_df_389` y `arribos.xlsx`)
             cuando no hay SAP disponible o no hay internet.
 """
+import os
 import sys
 import time
+from datetime import datetime
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtCore import QTimer
 
@@ -19,7 +21,7 @@ from session_data import SessionData
 from manager_sap import SAPManager
 from manager_cloudfort import CloudFortManager
 from manager_logs import LogManager
-from manager_descargas import DescargasManager
+from manager_descargas import DescargasManager, evaluar_descarga_diaria
 from mailer import EmailManager
 from manager_arribos import ArribosManager, MODO_VENTANILLA
 from gui_arribo_front import GuiArriboFront
@@ -77,11 +79,11 @@ class GuiArriboVentanilla(GuiArriboFront):
         )
 
         # Robot periódico ZSDMX389 (contingencia local solo pendientes cada 10 min)
+        self.intervalo_robot_minutos = 10
         self.timer_robot_sap = QTimer(self)
         self.timer_robot_sap.timeout.connect(self._ejecutar_robot_zsdmx)
-        intervalo_robot_minutos = 10
-        print(f"🤖 [SAP] Robot ZSDMX389 iniciado. Intervalo: {intervalo_robot_minutos} min")
-        self.timer_robot_sap.start(intervalo_robot_minutos * 60 * 1000)
+        print(f"ℹ️ [{time.strftime('%H:%M:%S')}] [SAP] Robot ZSDMX389 iniciado. Intervalo: {self.intervalo_robot_minutos} min")
+        self.timer_robot_sap.start(self.intervalo_robot_minutos * 60 * 1000)
 
     def _detener_servicios_fondo(self):
         self.sap_manager.detener_keep_alive()
@@ -99,29 +101,67 @@ class GuiArriboVentanilla(GuiArriboFront):
         """
         Dispara periódicamente la descarga de contingencia local ZSDMX389 (solo pendientes)
         dentro de la Fila Virtual en Modo Túnel para no interrumpir arribos activos.
+        Valida primero mediante validar_requiere_descarga si el archivo ya está vigente (< 10 min).
         """
         if not self.hay_internet:
             print(f"⚠️ [{time.strftime('%H:%M:%S')}] [ROBOT] Descarga de contingencia omitida (Sin internet).")
             return
 
+        limite_min = getattr(self, "intervalo_robot_minutos", 10)
+        fecha_hoy = datetime.now().strftime("%Y%m%d")
+        ruta_389_pendientes = os.path.join(
+            self.session_data.ruta_base_drive,
+            "zsdmx389",
+            "pendientes",
+            f"ZSDMX389_pendientes_{fecha_hoy}.csv",
+        )
+        validacion_389 = evaluar_descarga_diaria(
+            ruta_archivo=ruta_389_pendientes,
+            limite_minutos=limite_min,
+        )
+        datos_validacion = validacion_389.get("data") or {}
+        if not datos_validacion.get("requiere_descarga", True):
+            antiguedad_txt = (
+                f"{datos_validacion['antiguedad_min']:.1f} min"
+                if datos_validacion.get("antiguedad_min") is not None
+                else f"< {limite_min} min"
+            )
+            print(
+                f"ℹ️ [{time.strftime('%H:%M:%S')}] [ROBOT VENTANILLA] "
+                f"ZSDMX389 (Pendientes) vigente ({antiguedad_txt} < {limite_min} min). Se omite descarga SAP."
+            )
+            return
+
         def _tarea_robot_ventanilla():
+            revalidacion_389 = evaluar_descarga_diaria(
+                ruta_archivo=ruta_389_pendientes,
+                limite_minutos=limite_min,
+            )
+            if not (revalidacion_389.get("data") or {}).get("requiere_descarga", True):
+                print(
+                    f"ℹ️ [{time.strftime('%H:%M:%S')}] [ROBOT VENTANILLA] "
+                    f"ZSDMX389 (Pendientes) ya actualizado recientemente (< {limite_min} min). Se omite descarga SAP."
+                )
+                return
+
             if not self.sap_manager.validar_conexion():
                 print(f"⚠️ [{time.strftime('%H:%M:%S')}] [ROBOT] Descarga de contingencia omitida (Sin SAP).")
                 return
 
-            print(f"[{time.strftime('%H:%M:%S')}]⏳ [ROBOT] Iniciando actualización programada de ZSDMX389 (Pendientes)...")
+            print(f"⏳ [{time.strftime('%H:%M:%S')}] [ROBOT] Iniciando actualización programada de ZSDMX389 (Pendientes)...")
             try:
-                resultado = self.manager_descargas.zsdmx389_robot(
+                resultado = self.manager_descargas.descargar_zsdmx389(
                     self.session_data.ruta_base_drive,
                     tipo_descarga="pendientes",
+                    limite_minutos=limite_min,
                 )
-                estatus_descarga = resultado.get("estatus")
+                estatus_descarga = resultado.get("success", False)
                 if estatus_descarga:
-                    msg = resultado.get("msg", "")
+                    msg = resultado.get("message", "")
                     self.mostrar_mensaje_estado(msg=msg, es_correcto=True)
                     print(f"✅ [{time.strftime('%H:%M:%S')}] Descarga exitosa: {msg}")
                 else:
-                    msg_error = resultado.get("msg", "Error desconocido")
+                    msg_error = resultado.get("message", "Error desconocido")
                     print(f"⚠️ [{time.strftime('%H:%M:%S')}] El robot reportó un fallo: {msg_error}")
                     self.mostrar_mensaje_estado(msg=msg_error, es_correcto=False)
             except Exception as e:

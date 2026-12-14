@@ -9,7 +9,6 @@ from PyQt5.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFont, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
-    QCheckBox,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -144,8 +143,11 @@ class VentanaRobotDescargas(QMainWindow):
         self._aplicar_estilos()
         self._configurar_temporizadores()
 
-        # Mantener Windows despierto por defecto en el equipo robot
+        # Mantener Windows despierto automáticamente mientras el robot esté abierto
         evitar_bloqueo_windows()
+        self._agregar_linea_consola(
+            registrar_log_consola("ℹ️", "ENERGÍA", "Keep-Alive de Windows activado automáticamente.")
+        )
 
         # Iniciar siempre en modo automático esperando el primer intervalo (sin descarga inmediata)
         if inicio_automatico:
@@ -269,11 +271,6 @@ class VentanaRobotDescargas(QMainWindow):
         fila_botones.addWidget(self.btn_actualizar_catalogos)
 
         fila_botones.addStretch(1)
-
-        self.chk_mantener_activo = QCheckBox("Evitar suspensión de Windows")
-        self.chk_mantener_activo.setChecked(True)
-        self.chk_mantener_activo.stateChanged.connect(self.alternar_keep_alive_windows)
-        fila_botones.addWidget(self.chk_mantener_activo)
 
         layout_principal.addLayout(fila_botones)
 
@@ -650,19 +647,6 @@ class VentanaRobotDescargas(QMainWindow):
     def limpiar_bitacora(self):
         """Limpia las líneas mostradas en el visor de bitácora."""
         self.consola_log.clear()
-
-    def alternar_keep_alive_windows(self, estado_check: int):
-        """Activa o desactiva el Keep-Alive de Windows según el checkbox de la UI."""
-        if estado_check == Qt.Checked:
-            evitar_bloqueo_windows()
-            self._agregar_linea_consola(
-                registrar_log_consola("ℹ️", "ENERGÍA", "Keep-Alive de Windows activado.")
-            )
-        else:
-            restaurar_energia_windows()
-            self._agregar_linea_consola(
-                registrar_log_consola("⚠️", "ENERGÍA", "Keep-Alive de Windows desactivado.")
-            )
 
     def alternar_estado_robot(self):
         """Inicia o detiene el modo automático periódico del robot."""
