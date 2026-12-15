@@ -1,9 +1,14 @@
 # _zql_robot.py
+import argparse
 import os
 import json
 import time
 from datetime import datetime, timedelta
-from manager_descargas import DescargasManager
+from manager_descargas import (
+    DescargasManager,
+    calcular_ultimo_dia_mes,
+    obtener_ruta_base_drive_por_anio,
+)
 from manager_arribos import obtener_datos_remision
 
 
@@ -373,6 +378,232 @@ def analizar_fbl4n(mes_en_curso: str = None, ruta_parquet: str = None) -> dict:
     }
 
 
+def descargar_historico_meses(
+    meses: list = None,
+    anio: int = None,
+    ruta_base_drive: str = None,
+    forzar: bool = False,
+    actualizar_parquets: bool = True,
+) -> dict:
+    """
+    Descarga histórica bajo demanda (basada en rutina_diaria) para uno o varios meses
+    específicos, procesando únicamente ZSDMX249, ZSDMX267 y VT16 (SIN FBL4N ni ZSDMX389).
+    Al finalizar, actualiza opcionalmente los Parquets operativos de vt16, 249 y 267.
+
+    Recibe:
+        meses (list | None): Lista de meses numéricos (1 a 12). Por defecto [1] (Enero).
+        anio (int | None): Año a descargar. Por defecto el año en curso.
+        ruta_base_drive (str | None): Carpeta base del año en OneDrive.
+        forzar (bool): Si es True, sobreescribe archivos existentes ignorando vigencia.
+        actualizar_parquets (bool): Si es True, regenera vt16, 249 y 267 en Parquet al terminar.
+
+    Devuelve:
+        dict: Respuesta estándar BAPIRET2 con el detalle por mes y actualización de Parquets.
+    """
+    def _log_historico(emoji: str, mensaje: str):
+        hora_actual = datetime.now().strftime("%H:%M:%S")
+        print(f"{emoji} [{hora_actual}] [HISTÓRICO] {mensaje}")
+
+    anio_objetivo = int(anio) if anio is not None else datetime.now().year
+    meses_lista = meses if meses is not None else [1]
+
+    meses_validados = []
+    for mes_item in meses_lista:
+        mes_num = int(mes_item)
+        if not 1 <= mes_num <= 12:
+            msg_err = f"Mes inválido recibido: {mes_item}. Debe estar entre 1 y 12."
+            _log_historico("❌", msg_err)
+            return {"type": "E", "success": False, "message": msg_err, "data": None}
+        if mes_num not in meses_validados:
+            meses_validados.append(mes_num)
+
+    if ruta_base_drive is None:
+        ruta_base_drive = obtener_ruta_base_drive_por_anio(anio_objetivo)
+
+    manager = DescargasManager()
+    resultados_por_mes = {}
+    hubo_errores = False
+
+    _log_historico("⏳", f"Iniciando descarga histórica SAP (249, 267, VT16 — SIN FBL4N)")
+    _log_historico("ℹ️", f"Año: {anio_objetivo} | Meses: {meses_validados} | Forzar: {forzar}")
+    _log_historico("ℹ️", f"Ruta Base Drive: {ruta_base_drive}")
+
+    for indice, mes_num in enumerate(meses_validados, start=1):
+        fecha_inicio = datetime(anio_objetivo, mes_num, 1)
+        fecha_fin = calcular_ultimo_dia_mes(anio_objetivo, mes_num)
+        etiqueta_mes = f"{anio_objetivo}-{mes_num:02d}"
+
+        _log_historico(
+            "🔄",
+            f"[{indice}/{len(meses_validados)}] Procesando mes {etiqueta_mes} "
+            f"({fecha_inicio.strftime('%d.%m.%Y')} a {fecha_fin.strftime('%d.%m.%Y')})...",
+        )
+
+        detalle_mes = {"zsdmx249": None, "zsdmx267": None, "vt16": None}
+
+        # 1. ZSDMX249 (día por día del mes, XLS)
+        _log_historico("⏳", f"[{etiqueta_mes}] [1/3] Ejecutando descargar_zsdmx249 (extension='xls')...")
+        try:
+            res_249 = manager.descargar_zsdmx249(
+                ruta_base_drive=ruta_base_drive,
+                fecha_inicio=fecha_inicio,
+                fecha_fin=fecha_fin,
+                extension="xls",
+                forzar=forzar,
+            )
+            detalle_mes["zsdmx249"] = res_249
+            if not res_249.get("success", False):
+                hubo_errores = True
+            _log_historico(
+                "✅" if res_249.get("success", False) else "⚠️",
+                f"[{etiqueta_mes}] ZSDMX249: {res_249.get('message', '')}",
+            )
+        except Exception as exc_249:
+            hubo_errores = True
+            detalle_mes["zsdmx249"] = {"type": "E", "success": False, "message": str(exc_249), "data": None}
+            _log_historico("❌", f"[{etiqueta_mes}] Error en descargar_zsdmx249: {exc_249}")
+
+        # 2. ZSDMX267 (día por día del mes, XLS)
+        _log_historico("⏳", f"[{etiqueta_mes}] [2/3] Ejecutando descargar_zsdmx267 (extension='xls')...")
+        try:
+            res_267 = manager.descargar_zsdmx267(
+                ruta_base_drive=ruta_base_drive,
+                fecha_inicio=fecha_inicio,
+                fecha_fin=fecha_fin,
+                extension="xls",
+                forzar=forzar,
+            )
+            detalle_mes["zsdmx267"] = res_267
+            if not res_267.get("success", False):
+                hubo_errores = True
+            _log_historico(
+                "✅" if res_267.get("success", False) else "⚠️",
+                f"[{etiqueta_mes}] ZSDMX267: {res_267.get('message', '')}",
+            )
+        except Exception as exc_267:
+            hubo_errores = True
+            detalle_mes["zsdmx267"] = {"type": "E", "success": False, "message": str(exc_267), "data": None}
+            _log_historico("❌", f"[{etiqueta_mes}] Error en descargar_zsdmx267: {exc_267}")
+
+        # 3. VT16 (reporte mensual completo, XLS)
+        _log_historico("⏳", f"[{etiqueta_mes}] [3/3] Ejecutando descargar_vt16 (extension='xls')...")
+        try:
+            res_vt16 = manager.descargar_vt16(
+                ruta_base_drive=ruta_base_drive,
+                mes=str(mes_num),
+                anio=anio_objetivo,
+                extension="xls",
+                forzar=forzar,
+            )
+            detalle_mes["vt16"] = res_vt16
+            if not res_vt16.get("success", False):
+                hubo_errores = True
+            _log_historico(
+                "✅" if res_vt16.get("success", False) else "⚠️",
+                f"[{etiqueta_mes}] VT16: {res_vt16.get('message', '')}",
+            )
+        except Exception as exc_vt16:
+            hubo_errores = True
+            detalle_mes["vt16"] = {"type": "E", "success": False, "message": str(exc_vt16), "data": None}
+            _log_historico("❌", f"[{etiqueta_mes}] Error en descargar_vt16: {exc_vt16}")
+
+        resultados_por_mes[etiqueta_mes] = detalle_mes
+
+    # 4. Actualización de Parquets operativos (solo vt16 -> 249 -> 267; SIN fbl4n ni 389)
+    resultados_parquets = {}
+    if actualizar_parquets:
+        _log_historico("💾", "Actualizando Parquets operativos (vt16, 249 y 267 — sin FBL4N)...")
+        try:
+            from parquets import (
+                actualizar_parquet_vt16,
+                actualizar_parquet_zsdmx249,
+                actualizar_parquet_zsdmx267,
+            )
+
+            tareas_parquet = [
+                ("vt16", actualizar_parquet_vt16),
+                ("249", actualizar_parquet_zsdmx249),
+                ("267", actualizar_parquet_zsdmx267),
+            ]
+            for clave_pq, funcion_pq in tareas_parquet:
+                try:
+                    res_pq = funcion_pq()
+                    resultados_parquets[clave_pq] = res_pq
+                    ok_pq = bool(res_pq.get("estatus", False))
+                    if not ok_pq:
+                        hubo_errores = True
+                    _log_historico(
+                        "✅" if ok_pq else "⚠️",
+                        f"Parquet {clave_pq}: {res_pq.get('msg', '')}",
+                    )
+                except Exception as exc_pq_item:
+                    hubo_errores = True
+                    resultados_parquets[clave_pq] = {"estatus": False, "msg": str(exc_pq_item)}
+                    _log_historico("❌", f"Error actualizando Parquet {clave_pq}: {exc_pq_item}")
+        except Exception as exc_pq:
+            hubo_errores = True
+            resultados_parquets["error_general"] = str(exc_pq)
+            _log_historico("❌", f"Error general al actualizar Parquets: {exc_pq}")
+
+    mensaje_final = (
+        f"Descarga histórica completada con advertencias/errores para meses {meses_validados} ({anio_objetivo})."
+        if hubo_errores
+        else f"Descarga histórica completada correctamente para meses {meses_validados} ({anio_objetivo})."
+    )
+    _log_historico("⚠️" if hubo_errores else "✅", mensaje_final)
+
+    return {
+        "type": "W" if hubo_errores else "S",
+        "success": not hubo_errores,
+        "message": mensaje_final,
+        "data": {
+            "anio": anio_objetivo,
+            "meses": meses_validados,
+            "descargas_por_mes": resultados_por_mes,
+            "parquets": resultados_parquets,
+        },
+    }
+
+
 if __name__ == "__main__":
-    rutina_diaria()
+    parser = argparse.ArgumentParser(description="Robot de descargas SAP — ZQL SafeFlow")
+    parser.add_argument(
+        "--historico",
+        action="store_true",
+        help="Ejecuta la descarga histórica de 249, 267 y VT16 (sin FBL4N) para los meses indicados.",
+    )
+    parser.add_argument(
+        "--meses",
+        type=int,
+        nargs="+",
+        default=[1],
+        help="Meses a descargar en modo --historico (ej. --meses 1 para Enero, o --meses 2 3 4 5 6 7).",
+    )
+    parser.add_argument(
+        "--anio",
+        type=int,
+        default=None,
+        help="Año a descargar en modo --historico (por defecto el año en curso).",
+    )
+    parser.add_argument(
+        "--forzar",
+        action="store_true",
+        help="Fuerza la sobreescritura de archivos ya existentes en modo --historico.",
+    )
+    parser.add_argument(
+        "--sin-parquets",
+        action="store_true",
+        help="Omite la actualización de Parquets al finalizar la descarga histórica.",
+    )
+    args = parser.parse_args()
+
+    if args.historico:
+        descargar_historico_meses(
+            meses=args.meses,
+            anio=args.anio,
+            forzar=args.forzar,
+            actualizar_parquets=not args.sin_parquets,
+        )
+    else:
+        rutina_diaria()
     

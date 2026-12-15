@@ -635,7 +635,7 @@ def enriquecer_249(df_249: pd.DataFrame = None) -> pd.DataFrame | dict:
        (cadena vacía si el material no tiene subgrupo configurado).
     4. Genera 'material_subfamilia': cruza 'material_cod' con CATALOGO_MATERIALES['familia']
        (cadena vacía si el material no tiene familia configurada).
-    5. Genrea 'material_presentacion': cruza 'material_cod' con CATALOGO_MATERIALES['presentacion']
+    5. Genera 'material_presentacion': cruza 'material_cod' con CATALOGO_MATERIALES['presentacion']
        (cadena vacía si el material no tiene presentación configurada).
     6. Cruza con 'vt16.parquet' mediante 'transporte' para traer:
        '1_fch_planificacion', '1_hr_planificacion', '4_fch_fin_carga', '4_hr_fin_carga',
@@ -663,7 +663,7 @@ def enriquecer_249(df_249: pd.DataFrame = None) -> pd.DataFrame | dict:
 
     # ------------------------------------------------------------------
     # A. PASO 0: COLUMNAS DE CATÁLOGO DE MATERIALES
-    #    ('material_familia', 'material_nom_corto', 'material_subgrupo', 'material_subfamilia')
+    #    ('material_familia', 'material_nom_corto', 'material_subgrupo', 'material_subfamilia', 'material_presentacion')
     # ------------------------------------------------------------------
     mapa_grupo = {
         str(k).strip().lstrip("0"): str(v.get("grupo", "")).strip().lower()
@@ -1737,6 +1737,7 @@ def obtener_df_249(
         "material_nom_corto",
         "material_subgrupo",
         "material_subfamilia",
+        "material_presentacion",
         "turno_salida",
         "modalidad",
         "1_fch_planificacion",
@@ -2089,7 +2090,7 @@ def actualizar_parquet_catalogo_centros(directorio_parquet: str = None) -> dict:
 def actualizar_parquet_catalogo_materiales(directorio_parquet: str = None) -> dict:
     """
     Genera el parquet estático 'catalogo_materiales.parquet' a partir de CATALOGO_MATERIALES (catalogos.py).
-    Columnas: mat_codigo, mat_nom_corto, grupo.
+    Columnas: mat_codigo, mat_nom_corto, material_nombre_sap, grupo, subgrupo, subfamilia, presentacion.
     """
     from catalogos import CATALOGO_MATERIALES
 
@@ -2098,14 +2099,27 @@ def actualizar_parquet_catalogo_materiales(directorio_parquet: str = None) -> di
         {
             "mat_codigo": str(cod).strip(),
             "mat_nom_corto": str(info.get("desc_nom_corto", "")).strip(),
-            "grupo": str(info.get("grupo", "")).strip(),
+            "material_nombre_sap": str(info.get("material_nombre_sap", "")).strip(),
+            "grupo": str(info.get("grupo", "")).strip().lower(),
+            "subgrupo": str(info.get("subgrupo", "")).strip().lower(),
+            "subfamilia": str(info.get("familia", "")).strip().lower(),
+            "presentacion": str(info.get("presentacion", "")).strip().lower(),
         }
         for cod, info in CATALOGO_MATERIALES.items()
     ]
 
-    df = pd.DataFrame(filas, columns=["mat_codigo", "mat_nom_corto", "grupo"])
+    columnas_catalogo = [
+        "mat_codigo",
+        "mat_nom_corto",
+        "material_nombre_sap",
+        "grupo",
+        "subgrupo",
+        "subfamilia",
+        "presentacion",
+    ]
+    df = pd.DataFrame(filas, columns=columnas_catalogo)
     df.to_parquet(archivo_parquet, engine="fastparquet", index=False)
-    print(f"✅ [catalogo_materiales.parquet] Generado ({len(df)} registros) en: {archivo_parquet}")
+    print(f"✅ [{datetime.now().strftime('%H:%M:%S')}] [catalogo_materiales.parquet] Generado ({len(df)} registros) en: {archivo_parquet}")
     return {
         "estatus": True,
         "msg": f"catalogo_materiales.parquet generado ({len(df)} filas).",
@@ -2189,6 +2203,38 @@ def actualizar_parquet_catalogo_lineas_transporte(directorio_parquet: str = None
     }
 
 
+def actualizar_parquet_catalogo_ejecutivos(directorio_parquet: str = None) -> dict:
+    """
+    Genera el parquet estático 'catalogo_ejecutivos.parquet' a partir de
+    CATALOGOS_EJECUTIVOS (catalogos.py).
+    Columnas: ejecutivo_comercial_id, ejecutivo_comercial_nombre, ejecutivo_gerente_2.
+    """
+    from catalogos import CATALOGOS_EJECUTIVOS
+
+    archivo_parquet = _resolver_ruta_parquet_catalogo("catalogo_ejecutivos", directorio_parquet)
+    filas = [
+        {
+            "ejecutivo_comercial_id": str(info.get("ejecutivo_comercial_id", "")).strip(),
+            "ejecutivo_comercial_nombre": str(info.get("ejecutivo_comercial_nombre", clave)).strip(),
+            "ejecutivo_gerente_2": str(info.get("ejecutivo_gerente_2", "")).strip(),
+        }
+        for clave, info in CATALOGOS_EJECUTIVOS.items()
+    ]
+
+    df = pd.DataFrame(
+        filas,
+        columns=["ejecutivo_comercial_id", "ejecutivo_comercial_nombre", "ejecutivo_gerente_2"],
+    )
+    df.to_parquet(archivo_parquet, engine="fastparquet", index=False)
+    print(f"✅ [{datetime.now().strftime('%H:%M:%S')}] [catalogo_ejecutivos.parquet] Generado ({len(df)} registros) en: {archivo_parquet}")
+    return {
+        "estatus": True,
+        "msg": f"catalogo_ejecutivos.parquet generado ({len(df)} filas).",
+        "archivo_parquet": archivo_parquet,
+        "filas": len(df),
+    }
+
+
 # ==============================================================================
 # ACTUALIZADOR 1: PARQUETS OPERATIVOS (ACTUALIZACIÓN CONTINUA)
 # ==============================================================================
@@ -2234,18 +2280,20 @@ def actualizar_parquets_operativos(ruta_base_drive: str = None) -> dict:
 
 def actualizar_todos_catalogos_parquet(directorio_parquet: str = None) -> dict:
     """
-    Actualizador 2 (bajo demanda): genera y actualiza los 4 archivos .parquet
+    Actualizador 2 (bajo demanda): genera y actualiza los archivos .parquet
     estáticos de catálogos a partir de catalogos.py (no requieren actualización continua):
       - catalogo_centros.parquet           (desde CATALOGO_PLANTAS)
       - catalogo_materiales.parquet        (desde CATALOGO_MATERIALES)
       - catalogo_fechas.parquet            (desde CATALOGO_FECHAS)
       - catalogo_lineas_transporte.parquet (desde CATALOGO_LINEAS_TRANSPORTE)
+      - catalogo_ejecutivos.parquet        (desde CATALOGOS_EJECUTIVOS)
     """
     generadores = {
         "centros": actualizar_parquet_catalogo_centros,
         "materiales": actualizar_parquet_catalogo_materiales,
         "fechas": actualizar_parquet_catalogo_fechas,
         "lineas_transporte": actualizar_parquet_catalogo_lineas_transporte,
+        "ejecutivos": actualizar_parquet_catalogo_ejecutivos,
     }
     detalles = {}
     todo_ok = True

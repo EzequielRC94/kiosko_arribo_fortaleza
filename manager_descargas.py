@@ -143,6 +143,50 @@ def calcular_ultimo_dia_mes(anio: int, mes: int) -> datetime:
     return primer_dia_siguiente - timedelta(days=1)
 
 
+def generar_rango_fechas_descarga(
+    dias_atras: int = 3,
+    fecha_inicio: Optional[datetime] = None,
+    fecha_fin: Optional[datetime] = None,
+) -> list:
+    """
+    Construye la lista de fechas a descargar para reportes diarios (ZSDMX249 / ZSDMX267).
+    Si se especifican 'fecha_inicio' y 'fecha_fin', genera el rango cronológico inclusivo;
+    de lo contrario, genera desde hoy hasta '-dias_atras'.
+
+    Recibe:
+        dias_atras (int): Días hacia atrás respecto a hoy cuando no se pasa rango explícito.
+        fecha_inicio (datetime | str | None): Fecha inicial del rango ('YYYY-MM-DD' o datetime).
+        fecha_fin (datetime | str | None): Fecha final del rango ('YYYY-MM-DD' o datetime).
+
+    Devuelve:
+        list: Lista de objetos datetime correspondientes a cada día a procesar.
+    """
+    if fecha_inicio is None and fecha_fin is None:
+        hoy = datetime.now()
+        return [hoy - timedelta(days=offset_dia) for offset_dia in range(dias_atras + 1)]
+
+    def _convertir_fecha(valor) -> datetime:
+        if isinstance(valor, datetime):
+            return valor.replace(hour=0, minute=0, second=0, microsecond=0)
+        if hasattr(valor, "year") and hasattr(valor, "month") and hasattr(valor, "day"):
+            return datetime(valor.year, valor.month, valor.day)
+        return datetime.strptime(str(valor).strip(), "%Y-%m-%d")
+
+    dt_inicio = _convertir_fecha(fecha_inicio) if fecha_inicio is not None else _convertir_fecha(fecha_fin)
+    dt_fin = _convertir_fecha(fecha_fin) if fecha_fin is not None else datetime.now().replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+
+    if dt_inicio > dt_fin:
+        raise ValueError(
+            f"La fecha de inicio ({dt_inicio.strftime('%Y-%m-%d')}) no puede ser mayor "
+            f"que la fecha fin ({dt_fin.strftime('%Y-%m-%d')})."
+        )
+
+    total_dias = (dt_fin - dt_inicio).days
+    return [dt_inicio + timedelta(days=offset) for offset in range(total_dias + 1)]
+
+
 def calcular_meses_operativos(
     fecha_referencia: Optional[datetime] = None,
     dias_atras: int = 5,
@@ -188,26 +232,29 @@ def evaluar_descarga_diaria(
     ruta_archivo: str,
     limite_minutos: float = 10.0,
     fecha_archivo_str: Optional[str] = None,
-    omitir_si_actualizado_posterior: bool = False,
+    dias_gracia_posterior: Optional[int] = None,
     forzar: bool = False,
 ) -> dict:
     """
     Evalúa si un archivo diario (ZSDMX389, ZSDMX249, ZSDMX267 o parquets diarios)
-    requiere descarga o actualización según existencia, antigüedad y regla de fecha.
+    requiere descarga o actualización según existencia, antigüedad y regla de cierre
+    automático por fecha de modificación.
 
-    Reglas:
-      - 389 (omitir_si_actualizado_posterior=False): descarga cada 'limite_minutos'.
-      - 249 (omitir_si_actualizado_posterior=True): descarga cada 'limite_minutos', pero
-        omite si la fecha de modificación es posterior al día del archivo ('YYYYMMDD').
-      - 267 (omitir_si_actualizado_posterior=False): descarga cada 'limite_minutos' sin
-        omitir por fecha de modificación posterior al día del archivo.
+    Reglas automáticas (todas anulables cuando forzar=True):
+      - 389 (dias_gracia_posterior=None): descarga cada 'limite_minutos'.
+      - 249 (dias_gracia_posterior=0): descarga cada 'limite_minutos', pero omite
+        automáticamente si fecha_mod > fecha_archivo.
+      - 267 (dias_gracia_posterior=4): descarga cada 'limite_minutos', pero omite
+        automáticamente si fecha_mod > fecha_archivo + 4 días (o X días configurados).
 
     Recibe:
         ruta_archivo (str): Ruta absoluta del archivo a evaluar.
         limite_minutos (float): Antigüedad mínima en minutos para refrescar.
         fecha_archivo_str (str | None): Fecha del archivo en formato 'YYYYMMDD' (opcional).
-        omitir_si_actualizado_posterior (bool): Si es True, omite si fecha_mod > fecha_archivo_str.
-        forzar (bool): Si es True, obliga la descarga sin evaluar vigencia.
+        dias_gracia_posterior (int | None): Días posteriores a fecha_archivo durante los
+                                            cuales se permite seguir actualizando
+                                            (None=sin cierre, 0=mismo día [249], 4=4 días [267]).
+        forzar (bool): Si es True, obliga la descarga ignorando toda regla de vigencia.
 
     Devuelve:
         dict: Respuesta BAPIRET2 con data={
@@ -257,9 +304,10 @@ def evaluar_descarga_diaria(
     ultima_act = fecha_mod_dt.strftime("%d/%m/%Y %H:%M:%S")
     antiguedad_min = max(0.0, (time.time() - tiempo_modificacion) / 60.0)
 
-    if omitir_si_actualizado_posterior and fecha_archivo_str:
-        fecha_mod_str = fecha_mod_dt.strftime("%Y%m%d")
-        if fecha_mod_str > str(fecha_archivo_str).strip():
+    if dias_gracia_posterior is not None and fecha_archivo_str:
+        fecha_archivo_dt = datetime.strptime(str(fecha_archivo_str).strip(), "%Y%m%d").date()
+        fecha_cierre = fecha_archivo_dt + timedelta(days=max(0, int(dias_gracia_posterior)))
+        if fecha_mod_dt.date() > fecha_cierre:
             motivo = "Actualizado anteriormente"
             return construir_respuesta_descargas(
                 "S", True, motivo,
@@ -374,13 +422,18 @@ def evaluar_descarga_mensual(
 
     hoy = fecha_actual or datetime.now()
     es_mes_actual = (anio == hoy.year and mes == hoy.month)
+    fecha_mes_anterior = hoy.replace(day=1) - timedelta(days=1)
+    es_mes_anterior = (anio == fecha_mes_anterior.year and mes == fecha_mes_anterior.month)
+    en_ventana_gracia_mes_anterior = (
+        es_mes_anterior and hoy.day <= max(0, int(dias_gracia_mes_anterior))
+    )
 
     tiempo_modificacion = os.path.getmtime(ruta_archivo)
     fecha_mod_dt = datetime.fromtimestamp(tiempo_modificacion)
     ultima_act = fecha_mod_dt.strftime("%d/%m/%Y %H:%M:%S")
     antiguedad_min = max(0.0, (time.time() - tiempo_modificacion) / 60.0)
 
-    if not es_mes_actual and hoy.day > max(0, int(dias_gracia_mes_anterior)):
+    if not es_mes_actual and not en_ventana_gracia_mes_anterior:
         ultimo_dia_mes = calcular_ultimo_dia_mes(anio, mes).date()
         if fecha_mod_dt.date() > ultimo_dia_mes:
             motivo = "Actualizado anteriormente"
@@ -545,7 +598,7 @@ class DescargasManager:
                 validacion = evaluar_descarga_diaria(
                     ruta_archivo=ruta_archivo,
                     limite_minutos=limite_minutos,
-                    omitir_si_actualizado_posterior=False,
+                    dias_gracia_posterior=None,
                     forzar=forzar,
                 )
                 requiere = validacion["data"]["requiere_descarga"]
@@ -606,29 +659,39 @@ class DescargasManager:
         forzar: bool = False,
         callback_log: Optional[Callable[[str], None]] = None,
         verificar_detencion: Optional[Callable[[], bool]] = None,
+        fecha_inicio: Optional[datetime] = None,
+        fecha_fin: Optional[datetime] = None,
     ) -> dict:
         """
-        Descarga los archivos diarios de ZSDMX249 desde hoy hasta '-dias_atras'.
+        Descarga los archivos diarios de ZSDMX249 desde hoy hasta '-dias_atras', o bien
+        para un rango explícito ['fecha_inicio', 'fecha_fin'] inclusivo.
         Omite archivos cuya fecha de modificación sea posterior al día del archivo.
 
         Recibe:
             ruta_base_drive (str | None): Carpeta base del año en OneDrive.
-            dias_atras (int): Cantidad de días hacia atrás a evaluar.
+            dias_atras (int): Cantidad de días hacia atrás a evaluar (si no hay rango explícito).
             extension (str): Extensión de descarga (por defecto 'xls').
             limite_minutos (float): Antigüedad mínima en minutos para refrescar.
             forzar (bool): Si es True, fuerza la descarga de todo el rango.
             callback_log (Callable | None): Callback opcional de trazabilidad para UI.
             verificar_detencion (Callable | None): Función que indica si se solicitó detener.
+            fecha_inicio (datetime | str | None): Fecha inicial opcional del rango.
+            fecha_fin (datetime | str | None): Fecha final opcional del rango.
 
         Devuelve:
             dict: Respuesta BAPIRET2 con data={'descargados', 'omitidos', 'rutas', 'errores'}.
         """
         try:
-            ruta_activa = ruta_base_drive or obtener_ruta_base_drive_por_anio()
+            fechas_objetivo = generar_rango_fechas_descarga(
+                dias_atras=dias_atras,
+                fecha_inicio=fecha_inicio,
+                fecha_fin=fecha_fin,
+            )
+            anio_ruta = fechas_objetivo[0].year if fechas_objetivo else None
+            ruta_activa = ruta_base_drive or obtener_ruta_base_drive_por_anio(anio_ruta)
             path_249 = os.path.join(ruta_activa, "zsdmx249")
             os.makedirs(path_249, exist_ok=True)
 
-            hoy = datetime.now()
             ext_limpia = extension.strip().lower().replace(".", "")
 
             rutas_generadas = {}
@@ -636,11 +699,10 @@ class DescargasManager:
             omitidos = 0
             errores = []
 
-            for offset_dia in range(dias_atras + 1):
+            for fecha_loop in fechas_objetivo:
                 if verificar_detencion is not None and verificar_detencion():
                     break
 
-                fecha_loop = hoy - timedelta(days=offset_dia)
                 fecha_str = fecha_loop.strftime("%Y%m%d")
                 fch_sap = fecha_loop.strftime("%d.%m.%Y")
                 nom_249 = f"zsdmx249_{fecha_str}"
@@ -651,7 +713,7 @@ class DescargasManager:
                     ruta_archivo=ruta_archivo,
                     limite_minutos=limite_minutos,
                     fecha_archivo_str=fecha_str,
-                    omitir_si_actualizado_posterior=True,
+                    dias_gracia_posterior=0,
                     forzar=forzar,
                 )
                 requiere = evaluacion["data"]["requiere_descarga"]
@@ -711,29 +773,43 @@ class DescargasManager:
         forzar: bool = False,
         callback_log: Optional[Callable[[str], None]] = None,
         verificar_detencion: Optional[Callable[[], bool]] = None,
+        fecha_inicio: Optional[datetime] = None,
+        fecha_fin: Optional[datetime] = None,
+        dias_gracia_posterior: int = 4,
     ) -> dict:
         """
-        Descarga los archivos diarios de ZSDMX267 desde hoy hasta '-dias_atras'.
-        NO Omite archivos cuya fecha de modificación sea posterior al día del archivo.
+        Descarga los archivos diarios de ZSDMX267 desde hoy hasta '-dias_atras', o bien
+        para un rango explícito ['fecha_inicio', 'fecha_fin'] inclusivo.
+        Omite automáticamente archivos cuya fecha de modificación sea posterior a
+        fecha_archivo + 'dias_gracia_posterior' (por defecto 4 días), salvo forzar=True.
 
         Recibe:
             ruta_base_drive (str | None): Carpeta base del año en OneDrive.
-            dias_atras (int): Cantidad de días hacia atrás a evaluar.
+            dias_atras (int): Cantidad de días hacia atrás a evaluar (si no hay rango explícito).
             extension (str): Extensión de descarga (por defecto 'xls').
             limite_minutos (float): Antigüedad mínima en minutos para refrescar.
-            forzar (bool): Si es True, fuerza la descarga de todo el rango.
+            forzar (bool): Si es True, fuerza la descarga ignorando vigencia y cierre.
             callback_log (Callable | None): Callback opcional de trazabilidad para UI.
             verificar_detencion (Callable | None): Función que indica si se solicitó detener.
+            fecha_inicio (datetime | str | None): Fecha inicial opcional del rango.
+            fecha_fin (datetime | str | None): Fecha final opcional del rango.
+            dias_gracia_posterior (int): Días posteriores al día del archivo durante los cuales
+                                         sigue permitiéndose su actualización (por defecto 4).
 
         Devuelve:
             dict: Respuesta BAPIRET2 con data={'descargados', 'omitidos', 'rutas', 'errores'}.
         """
         try:
-            ruta_activa = ruta_base_drive or obtener_ruta_base_drive_por_anio()
+            fechas_objetivo = generar_rango_fechas_descarga(
+                dias_atras=dias_atras,
+                fecha_inicio=fecha_inicio,
+                fecha_fin=fecha_fin,
+            )
+            anio_ruta = fechas_objetivo[0].year if fechas_objetivo else None
+            ruta_activa = ruta_base_drive or obtener_ruta_base_drive_por_anio(anio_ruta)
             path_267 = os.path.join(ruta_activa, "zsdmx267")
             os.makedirs(path_267, exist_ok=True)
 
-            hoy = datetime.now()
             ext_limpia = extension.strip().lower().replace(".", "")
 
             rutas_generadas = {}
@@ -741,11 +817,10 @@ class DescargasManager:
             omitidos = 0
             errores = []
 
-            for offset_dia in range(dias_atras + 1):
+            for fecha_loop in fechas_objetivo:
                 if verificar_detencion is not None and verificar_detencion():
                     break
 
-                fecha_loop = hoy - timedelta(days=offset_dia)
                 fecha_str = fecha_loop.strftime("%Y%m%d")
                 fch_sap = fecha_loop.strftime("%d.%m.%Y")
                 nom_267 = f"zsdmx267_{fecha_str}"
@@ -756,7 +831,7 @@ class DescargasManager:
                     ruta_archivo=ruta_archivo,
                     limite_minutos=limite_minutos,
                     fecha_archivo_str=fecha_str,
-                    omitir_si_actualizado_posterior=False,
+                    dias_gracia_posterior=dias_gracia_posterior,
                     forzar=forzar,
                 )
                 requiere = evaluacion["data"]["requiere_descarga"]

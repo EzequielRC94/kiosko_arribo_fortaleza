@@ -273,42 +273,71 @@ CATALOGO_PLANTAS = {
 # ==============================================================================
 CATALOGO_MATERIALES = {
     # --- envasado ---
-    "1321185": {"desc_nom_corto": "PATRIA 50",       "grupo": "envasado", "subgrupo": "grises",     "familia": "patrias",       "presentacion": "50 kg", "bg": "#00C4DE", "fg": "#000000"},
-    "41303":   {"desc_nom_corto": "BCO 50",          "grupo": "envasado", "subgrupo": "blancos",    "familia": "blancos",       "presentacion": "50 kg", "bg": "#D664FA", "fg": "#000000"},
-    "41304":   {"desc_nom_corto": "BCO 25",          "grupo": "envasado", "subgrupo": "blancos",    "familia": "blancos",       "presentacion": "25 kg", "bg": "#FAB4FA", "fg": "#000000"},
-    "41309":   {"desc_nom_corto": "MORTERO UL",      "grupo": "envasado", "subgrupo": "morteros",   "familia": "morteros",      "presentacion": "25 kg", "bg": "#FFBA82", "fg": "#000000"},
-    "41320":   {"desc_nom_corto": "FORTALEZA RS 50", "grupo": "envasado", "subgrupo":"grises",      "familia": "fortalezas",    "presentacion": "50 kg", "bg": "#46C8D7", "fg": "#000000"},
-    "41321":   {"desc_nom_corto": "MAGNO RS 50",     "grupo":"envasado",  'subgrupo': 'grises',     'familia': 'magnos',        'presentacion': '50 kg', 'bg': '#228B22', 'fg': '#FFFFFF'},
-    "41336":   {"desc_nom_corto": "FORTALEZA 50",    "grupo": "envasado", "subgrupo": "grises",     "familia": "fortalezas",    "presentacion": "50 kg", "bg": "#46C8D7", "fg": "#000000"},
-    "1330689": {"desc_nom_corto": "MAGNO RS 25",     "grupo": "envasado", "subgrupo": "grises",     "familia": "magnos",        "presentacion": "25 kg", "bg": "#AAE1AA", "fg": "#000000"},
-    "1330690": {"desc_nom_corto": "FORTALEZA 25",    "grupo": "envasado", "subgrupo": "grises",     "familia": "fortalezas",    "presentacion": "25 kg", "bg": "#A0F0F5", "fg": "#000000"},
-    "1331391": {"desc_nom_corto": "PATRIA 25",       "grupo": "envasado", "subgrupo": "grises",     "familia": "patrias",       "presentacion": "25 kg", "bg": "#A0EBFA", "fg": "#000000"},
-    '974531':  {'desc_nom_corto': 'GRANEL',         'grupo': 'granel', 'subgrupo': 'grises', 'bg': '#5E1B21', 'fg': '#FFFFFF'}, # Rojo oscuro (Granel L2)
-    "981035":  {"desc_nom_corto": "GRANEL MEXALIT", "grupo": "granel", "subgrupo": "grises", "bg": "#A24E56", "fg": "#FFFFFF"}, # Vino tinto (Granel L1)
+    "1321185": {"desc_nom_corto": "PATRIA 50",       "material_nombre_sap": "CEMENTO GRIS PATRIA CPC-20  BULTO 50 KG",   "grupo": "envasado", "subgrupo": "grises",   "familia": "patrias",    "presentacion": "50 kg",   "bg": "#00C4DE", "fg": "#000000"},
+    "41303":   {"desc_nom_corto": "BCO 50",          "material_nombre_sap": "CEMENTO BLANCO CPC-30R B BULTO 50 KG",      "grupo": "envasado", "subgrupo": "blancos",  "familia": "blancos",    "presentacion": "50 kg",   "bg": "#D664FA", "fg": "#000000"},
+    "41304":   {"desc_nom_corto": "BCO 25",          "material_nombre_sap": "CEMENTO BLANCO CPC-30R B BULTO 25 KG",      "grupo": "envasado", "subgrupo": "blancos",  "familia": "blancos",    "presentacion": "25 kg",   "bg": "#FAB4FA", "fg": "#000000"},
+    "41305":   {"desc_nom_corto": "BCO 50_HL",       "material_nombre_sap": "CEMENTO BLANCO CPC-30R B BULTO 50 KG_HL",   "grupo": "envasado", "subgrupo": "blancos",  "familia": "blancos",    "presentacion": "50 kg",   "bg": "#D664FA", "fg": "#000000"},
+    "41307":   {"desc_nom_corto": "BCO 25_MZ",       "material_nombre_sap": "CEMENTO BLANCO CPC-30R B BULTO 25 KG_MZ",   "grupo": "envasado", "subgrupo": "blancos",  "familia": "blancos",    "presentacion": "25 kg",   "bg": "#FAB4FA", "fg": "#000000"},
+    "41309":   {"desc_nom_corto": "MORTERO UL",      "material_nombre_sap": "CEMENTO ALBAÑILERÍA BULTO 50 KG ULTRA",     "grupo": "envasado", "subgrupo": "morteros", "familia": "morteros",   "presentacion": "50 kg",   "bg": "#FFBA82", "fg": "#000000"},
+    "41320":   {"desc_nom_corto": "FORTALEZA RS 50", "material_nombre_sap": "CEMENTO GRIS CPC-30R RS BULTO 50 KG",       "grupo": "envasado", "subgrupo": "grises",   "familia": "fortalezas", "presentacion": "50 kg",   "bg": "#46C8D7", "fg": "#000000"},
+    "41321":   {"desc_nom_corto": "MAGNO RS 50",     "material_nombre_sap": "CEMENTO GRIS CPC30R RS BULTO 50 KG MAGNO",  "grupo": "envasado", "subgrupo": "grises",   "familia": "magnos",     "presentacion": "50 kg",   "bg": "#228B22", "fg": "#FFFFFF"},
+    "41322":   {"desc_nom_corto": "SUPREMO 50",      "material_nombre_sap": "CEMENTO GRIS CPC-40 BULTO 50 KG SUPREMO",   "grupo": "envasado", "subgrupo": "grises",   "familia": "fortalezas", "presentacion": "50 kg",   "bg": "#46C8D7", "fg": "#000000"},
+    "41336":   {"desc_nom_corto": "FORTALEZA 50",    "material_nombre_sap": "CEMENTO GRIS CPC-30R BULTO 50 KG",          "grupo": "envasado", "subgrupo": "grises",   "familia": "fortalezas", "presentacion": "50 kg",   "bg": "#46C8D7", "fg": "#000000"},
+    "41337":   {"desc_nom_corto": "MORTERO FZ 50",   "material_nombre_sap": "CEMENTO ALBAÑILERÍA BULTO 50 KG",           "grupo": "envasado", "subgrupo": "morteros", "familia": "morteros",   "presentacion": "50 kg",   "bg": "#F79646", "fg": "#000000"},
+    "1310952": {"desc_nom_corto": "BCO 25_HL",       "material_nombre_sap": "CEMENTO BLANCO CPC-30R B BULTO 25 KG_HL",   "grupo": "envasado", "subgrupo": "blancos",  "familia": "blancos",    "presentacion": "25 kg",   "bg": "#FAB4FA", "fg": "#000000"},
+    "1319772": {"desc_nom_corto": "ESTUCO",          "material_nombre_sap": "ESTUCO BLANCO 25 KG",                       "grupo": "envasado", "subgrupo": "blancos",  "familia": "estucos",    "presentacion": "25 kg",   "bg": "#C8EBC8", "fg": "#000000"},
+    "1330610": {"desc_nom_corto": "MAGNO 42.6",      "material_nombre_sap": "CEMENTO GRIS CPC-30R BULTO 42.6 KG MAGNO",  "grupo": "envasado", "subgrupo": "grises",   "familia": "magnos",     "presentacion": "42.6 kg", "bg": "#00B050", "fg": "#000000"},
+    "1330641": {"desc_nom_corto": "RS 42.6",         "material_nombre_sap": "CEMENTO GRIS CPC-30R RS BULTO 42.6 KG",     "grupo": "envasado", "subgrupo": "grises",   "familia": "fortalezas", "presentacion": "42.6 kg", "bg": "#A24E56", "fg": "#FFFFFF"},
+    "1330686": {"desc_nom_corto": "MORTERO UL 25",   "material_nombre_sap": "CEMENTO ALBAÑILERÍA BULTO 25 KG ULTRA",     "grupo": "envasado", "subgrupo": "morteros", "familia": "morteros",   "presentacion": "25 kg",   "bg": "#FFD2A0", "fg": "#000000"},
+    "1330688": {"desc_nom_corto": "FORTALEZA RS 25", "material_nombre_sap": "CEMENTO GRIS CPC-30R RS BULTO 25 KG",       "grupo": "envasado", "subgrupo": "grises",   "familia": "fortalezas", "presentacion": "25 kg",   "bg": "#A0F0F5", "fg": "#000000"},
+    "1330689": {"desc_nom_corto": "MAGNO RS 25",     "material_nombre_sap": "CEMENTO GRIS CPC30R RS BULTO 25 KG MAGNO",  "grupo": "envasado", "subgrupo": "grises",   "familia": "magnos",     "presentacion": "25 kg",   "bg": "#AAE1AA", "fg": "#000000"},
+    "1330690": {"desc_nom_corto": "FORTALEZA 25",    "material_nombre_sap": "CEMENTO GRIS CPC-30R BULTO 25 KG",          "grupo": "envasado", "subgrupo": "grises",   "familia": "fortalezas", "presentacion": "25 kg",   "bg": "#A0F0F5", "fg": "#000000"},
+    "1330691": {"desc_nom_corto": "MORTERO FZ 25",   "material_nombre_sap": "CEMENTO ALBAÑILERÍA BULTO 25 KG",           "grupo": "envasado", "subgrupo": "morteros", "familia": "morteros",   "presentacion": "25 kg",   "bg": "#FFD2A0", "fg": "#000000"},
+    "1330692": {"desc_nom_corto": "PATRIA 25",       "material_nombre_sap": "CEMENTO GRIS PATRIA CPC-20  BULTO 25 KG",   "grupo": "envasado", "subgrupo": "grises",   "familia": "patrias",    "presentacion": "25 kg",   "bg": "#A0EBFA", "fg": "#000000"},
+    "1331156": {"desc_nom_corto": "MAGNO 50",        "material_nombre_sap": "CEMENTO GRIS CPC-30R BULTO 50 KG MAGNO",    "grupo": "envasado", "subgrupo": "grises",   "familia": "magnos",     "presentacion": "50 kg",   "bg": "#00B050", "fg": "#000000"},
+    "1331169": {"desc_nom_corto": "MAGNO 25",        "material_nombre_sap": "CEMENTO GRIS CPC-30R BULTO 25 KG MAGNO",    "grupo": "envasado", "subgrupo": "grises",   "familia": "magnos",     "presentacion": "25 kg",   "bg": "#96EB96", "fg": "#000000"},
+    "1331390": {"desc_nom_corto": "PATRIA 50",       "material_nombre_sap": "CEMENTO GRIS PATRIA CPC-30 BULTO 50 kg",    "grupo": "envasado", "subgrupo": "grises",   "familia": "patrias",    "presentacion": "50 kg",   "bg": "#00C4DE", "fg": "#000000"},
+    "1331391": {"desc_nom_corto": "PATRIA 25",       "material_nombre_sap": "CEMENTO GRIS PATRIA CPC-30 BULTO 25 kg",    "grupo": "envasado", "subgrupo": "grises",   "familia": "patrias",    "presentacion": "25 kg",   "bg": "#A0EBFA", "fg": "#000000"},
+
+    # --- granel ---
+    "974360":  {"desc_nom_corto": "BCO GRANEL",      "material_nombre_sap": "CEMENTO BLANCO CPC-30R B GRANEL",           "grupo": "granel",   "subgrupo": "blancos",  "familia": "blanco_granel", "presentacion": "granel", "bg": "#CA2BFA", "fg": "#FFFFFF"},
+    "974527":  {"desc_nom_corto": "GRANEL RS",       "material_nombre_sap": "CEMENTO GRIS CPC-40 RS GRANEL",             "grupo": "granel",   "subgrupo": "grises",   "familia": "gris_granel",   "presentacion": "granel", "bg": "#A24E56", "fg": "#FFFFFF"},  # Vino tinto
+    "974531":  {"desc_nom_corto": "GRANEL",          "material_nombre_sap": "CEMENTO GRIS CPC-40 GRANEL",                "grupo": "granel",   "subgrupo": "grises",   "familia": "gris_granel",   "presentacion": "granel", "bg": "#5E1B21", "fg": "#FFFFFF"},  # Rojo oscuro (Granel L2)
+    "981035":  {"desc_nom_corto": "GRANEL MEXALIT",  "material_nombre_sap": "CEMENTO GRIS CPC-30 RS GRANEL_MEXALIT",     "grupo": "granel",   "subgrupo": "grises",   "familia": "gris_granel",   "presentacion": "granel", "bg": "#A24E56", "fg": "#FFFFFF"},  # Vino tinto (Granel L1)
+
     # --- BIG BAG ---
-    "41335":   {"desc_nom_corto": "BIG BAG",        "grupo": "envasado", "subgrupo": "grises", "bg": "#00B0F0", "fg": "#000000"}, # Azul cielo intenso
-    "1319631": {"desc_nom_corto": "BIG BAG RS",     "grupo": "envasado", "subgrupo": "grises", "bg": "#00B0F0", "fg": "#000000"},
+    "41335":   {"desc_nom_corto": "BIG BAG",         "material_nombre_sap": "CEMENTO GRIS CPC-40 BIG BAG",               "grupo": "envasado", "subgrupo": "grises",   "familia": "big_bag",       "presentacion": "2 T",    "bg": "#00B0F0", "fg": "#000000"},  # Azul cielo intenso
+    "1315276": {"desc_nom_corto": "BIG BAG BCO",     "material_nombre_sap": "CEMENTO BLANCO CPC-30 BIG BAG",             "grupo": "envasado", "subgrupo": "blancos",  "familia": "big_bag",       "presentacion": "2 T",    "bg": "#00B0F0", "fg": "#000000"},
+    "1319631": {"desc_nom_corto": "BIG BAG RS",      "material_nombre_sap": "CEMENTO GRIS CPC-40 RS BIG BAG",            "grupo": "envasado", "subgrupo": "grises",   "familia": "big_bag",       "presentacion": "2 T",    "bg": "#00B0F0", "fg": "#000000"},
 
     # --- SACOS / INSUMOS --- (Color Gris Estándar para todos)
-    "85901":   {"desc_nom_corto": "SACO BCO25",         "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "85903":   {"desc_nom_corto": "SACO M FZ50",        "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "85904":   {"desc_nom_corto": "SACO BCO50",         "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "85945":   {"desc_nom_corto": "SACO PROPILENO",     "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "85948":   {"desc_nom_corto": "SACO MG",            "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "85950":   {"desc_nom_corto": "SACO RS",            "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "85951":   {"desc_nom_corto": "SACO RS",            "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "87885":   {"desc_nom_corto": "SACO M FZ",          "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "87888":   {"desc_nom_corto": "SACO M UL",          "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "88657":   {"desc_nom_corto": "SACO ESTUCO",        "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "88845":   {"desc_nom_corto": "SACO PATRIA",        "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "89245":   {"desc_nom_corto": "SACO MAGNO LINER",   "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "89247":   {"desc_nom_corto": "SACO RS LINER",      "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "85949":   {"desc_nom_corto": "SACO SUPREMO",       "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "89756":   {"desc_nom_corto": "SACO 30R 25",        "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "89518":   {"desc_nom_corto": "SACO MORTERO FZ 25", "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "89520":   {"desc_nom_corto": "SACO 30R MAGNO 25",  "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "89517":   {"desc_nom_corto": "SACO RS 25",         "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"},
-    "89956":   {"desc_nom_corto": "SACO RS MAGNO 25",   "grupo": "saco", "bg": "#D3D3D3", "fg": "#000000"}
+    "85901":   {"desc_nom_corto": "SACO BCO25",          "material_nombre_sap": "SACO BLANCO FORTALEZA DE 25 KGS",              "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "85903":   {"desc_nom_corto": "SACO M FZ50",         "material_nombre_sap": "SACO MORTERO FORTALEZA DE 50 KG",              "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "85904":   {"desc_nom_corto": "SACO BCO50",          "material_nombre_sap": "",                                             "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "85945":   {"desc_nom_corto": "SACO PROPILENO",      "material_nombre_sap": "",                                             "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "85948":   {"desc_nom_corto": "SACO MG",             "material_nombre_sap": "SACO DE 50K MAGNO (CPC30R)",                   "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "85950":   {"desc_nom_corto": "SACO RS",             "material_nombre_sap": "SACO FORTALEZA CPC30R RS 50 KGS",              "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "85951":   {"desc_nom_corto": "SACO RS",             "material_nombre_sap": "SACO FORTALEZA CPC30R 50 KGS",                 "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "87885":   {"desc_nom_corto": "SACO M FZ",           "material_nombre_sap": "SACO MORTERO FORTALEZA 50 KG 53X13X60 CM",     "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "87888":   {"desc_nom_corto": "SACO M UL",           "material_nombre_sap": "SACO MORTERO ULTRA 50 KG 53X13X60 CM",         "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "88657":   {"desc_nom_corto": "SACO ESTUCO",         "material_nombre_sap": "",                                             "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "88845":   {"desc_nom_corto": "SACO PATRIA",         "material_nombre_sap": "SACO CEMENTO PATRIA 50 KG",                    "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "89245":   {"desc_nom_corto": "SACO MAGNO LINER",    "material_nombre_sap": "",                                             "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "89247":   {"desc_nom_corto": "SACO RS LINER",       "material_nombre_sap": "",                                             "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "85949":   {"desc_nom_corto": "SACO SUPREMO",        "material_nombre_sap": "",                                             "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "89756":   {"desc_nom_corto": "SACO 30R 25",         "material_nombre_sap": "SACO FORTALEZA CPC30R 25 KGS",                 "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "89757":   {"desc_nom_corto": "SACO PATRIA 25",      "material_nombre_sap": "SACO CEMENTO PATRIA 25 KG",                    "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "89761":   {"desc_nom_corto": "SACO MAGNO 25 LINER", "material_nombre_sap": "SACO DE 25K MAGNO (CPC30R) C/LINER",           "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "89762":   {"desc_nom_corto": "SACO FZ 25 LINER",    "material_nombre_sap": "SACO FORTALEZA CPC30R 25 KG C/LINER",          "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "89518":   {"desc_nom_corto": "SACO MORTERO FZ 25",  "material_nombre_sap": "SACO MORTERO FORTALEZA 25 KG",                 "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "89520":   {"desc_nom_corto": "SACO 30R MAGNO 25",   "material_nombre_sap": "SACO MAGNO (CPC30R) 25 KG",                    "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "89517":   {"desc_nom_corto": "SACO RS 25",          "material_nombre_sap": "SACO FORTALEZA CPC30R RS 25 KGS",              "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+    "89956":   {"desc_nom_corto": "SACO RS MAGNO 25",    "material_nombre_sap": "SACO MAGNO (CPC30R RS) 25 KG",                 "grupo": "saco",   "bg": "#D3D3D3", "fg": "#000000"},
+
+    # --- OTROS INSUMOS / MATERIAS PRIMAS ---
+    "8672":    {"desc_nom_corto": "TARIMA MADERA",       "material_nombre_sap": "TARIMA DE MADERA 1X1.20MX15CM",                "grupo": "insumo", "bg": "#D3D3D3", "fg": "#000000"},
+    "974358":  {"desc_nom_corto": "COKE MOLIDO",         "material_nombre_sap": "COKE 6% MOLIDO",                               "grupo": "insumo", "bg": "#D3D3D3", "fg": "#000000"},
+    "974529":  {"desc_nom_corto": "CALIZA TRITURADA",    "material_nombre_sap": "CALIZA TRITURADA",                             "grupo": "insumo", "bg": "#D3D3D3", "fg": "#000000"},
 }
 
 # ==============================================================================
@@ -678,6 +707,48 @@ CATALOGO_LINEAS_TRANSPORTE = {
     "708202":  {"razon_social": "TRANSPORTES QUERETANOS SA DE CV", "nom_corto": "Queretanos", "clase_transportista": "autoflete", "activo": True},
     "707386":  {"razon_social": "URIEL MONROY GARCIA", "nom_corto": "Uriel Monroy", "clase_transportista": "transportista", "activo": True},
     "708456":  {"razon_social": "URIEL PAREDES PEREZ", "nom_corto": "Uriel Paredes", "clase_transportista": "transportista", "activo": True},
+}
+
+# ==============================================================================
+# CATÁLOGO DE EJECUTIVOS COMERCIALES (MANDANTE PARA catalogo_ejecutivos.parquet)
+# ==============================================================================
+CATALOGOS_EJECUTIVOS = {
+    "AGUILAR CARRILLO CHRISTIAN JAHVEH": {"ejecutivo_comercial_id": "994047",   "ejecutivo_comercial_nombre": "AGUILAR CARRILLO CHRISTIAN JAHVEH", "ejecutivo_gerente_2": "occidente"},
+    "ALARCON LANDEROS OSCAR ALEJANDRO":  {"ejecutivo_comercial_id": "985990",   "ejecutivo_comercial_nombre": "ALARCON LANDEROS OSCAR ALEJANDRO",  "ejecutivo_gerente_2": "occidente"},
+    "CAMPOS REVELES JAVIER":             {"ejecutivo_comercial_id": "998979",   "ejecutivo_comercial_nombre": "CAMPOS REVELES JAVIER",             "ejecutivo_gerente_2": "occidente"},
+    "CASILLAS FIGUEROA MARIO ALBERTO":   {"ejecutivo_comercial_id": "10000818", "ejecutivo_comercial_nombre": "CASILLAS FIGUEROA MARIO ALBERTO",   "ejecutivo_gerente_2": "occidente"},
+    "CHAN MARTINEZ EDUARDO ENMANUEL":    {"ejecutivo_comercial_id": "978477",   "ejecutivo_comercial_nombre": "CHAN MARTINEZ EDUARDO ENMANUEL",    "ejecutivo_gerente_2": "oriente"},
+    "COMECOP":                           {"ejecutivo_comercial_id": "",         "ejecutivo_comercial_nombre": "COMECOP",                           "ejecutivo_gerente_2": "filial"},
+    "Concretos TPM":                     {"ejecutivo_comercial_id": "",         "ejecutivo_comercial_nombre": "Concretos TPM",                     "ejecutivo_gerente_2": "filial"},
+    "CONTRERAS OLMOS ISAAC DANIEL":      {"ejecutivo_comercial_id": "978759",   "ejecutivo_comercial_nombre": "CONTRERAS OLMOS ISAAC DANIEL",      "ejecutivo_gerente_2": "centro"},
+    "Donativo":                          {"ejecutivo_comercial_id": "",         "ejecutivo_comercial_nombre": "Donativo",                          "ejecutivo_gerente_2": "donativo"},
+    "EMPLEADO":                          {"ejecutivo_comercial_id": "",         "ejecutivo_comercial_nombre": "EMPLEADO",                          "ejecutivo_gerente_2": "empleado"},
+    "ESCALANTE LOPEZ RICARDO EMILIO":    {"ejecutivo_comercial_id": "982284",   "ejecutivo_comercial_nombre": "ESCALANTE LOPEZ RICARDO EMILIO",    "ejecutivo_gerente_2": "oriente"},
+    "GASPAR GARCIA FRANCISCO":           {"ejecutivo_comercial_id": "999311",   "ejecutivo_comercial_nombre": "GASPAR GARCIA FRANCISCO",           "ejecutivo_gerente_2": "occidente"},
+    "GOMEZ GONZALEZ JORGE ALEJANDRO":    {"ejecutivo_comercial_id": "977343",   "ejecutivo_comercial_nombre": "GOMEZ GONZALEZ JORGE ALEJANDRO",    "ejecutivo_gerente_2": "centro"},
+    "GUERRERO PARTIDA JONATHAN LEONEL":  {"ejecutivo_comercial_id": "996512",   "ejecutivo_comercial_nombre": "GUERRERO PARTIDA JONATHAN LEONEL",  "ejecutivo_gerente_2": "baja"},
+    "HERMOSILLO GONZALEZ VICTOR MANUEL": {"ejecutivo_comercial_id": "978705",   "ejecutivo_comercial_nombre": "HERMOSILLO GONZALEZ VICTOR MANUEL", "ejecutivo_gerente_2": "occidente"},
+    "HERNANDEZ ARENAS FERNANDO":         {"ejecutivo_comercial_id": "975214",   "ejecutivo_comercial_nombre": "HERNANDEZ ARENAS FERNANDO",         "ejecutivo_gerente_2": "oriente"},
+    "HERNANDEZ GUEVARA MARCO ANTONIO":   {"ejecutivo_comercial_id": "991051",   "ejecutivo_comercial_nombre": "HERNANDEZ GUEVARA MARCO ANTONIO",   "ejecutivo_gerente_2": "centro"},
+    "HERRERA SANCHEZ OSCAR EDUARDO":     {"ejecutivo_comercial_id": "978706",   "ejecutivo_comercial_nombre": "HERRERA SANCHEZ OSCAR EDUARDO",     "ejecutivo_gerente_2": "occidente"},
+    "JAIME MARQUEZ LUIS ARMANDO":        {"ejecutivo_comercial_id": "979504",   "ejecutivo_comercial_nombre": "JAIME MARQUEZ LUIS ARMANDO",        "ejecutivo_gerente_2": "centro"},
+    "MAYO CISNEROS GUSTAVO":             {"ejecutivo_comercial_id": "977342",   "ejecutivo_comercial_nombre": "MAYO CISNEROS GUSTAVO",             "ejecutivo_gerente_2": "baja"},
+    "Mexalit Laredo":                    {"ejecutivo_comercial_id": "",         "ejecutivo_comercial_nombre": "Mexalit Laredo",                    "ejecutivo_gerente_2": "filial"},
+    "Mexalit Sta Clara":                 {"ejecutivo_comercial_id": "",         "ejecutivo_comercial_nombre": "Mexalit Sta Clara",                 "ejecutivo_gerente_2": "filial"},
+    "ORENDAIN LARA EDUARDO ARTURO":      {"ejecutivo_comercial_id": "",         "ejecutivo_comercial_nombre": "ORENDAIN LARA EDUARDO ARTURO",      "ejecutivo_gerente_2": "occidente"},
+    "PALACIO TAMAYO JUAN CARLOS":        {"ejecutivo_comercial_id": "975449",   "ejecutivo_comercial_nombre": "PALACIO TAMAYO JUAN CARLOS",        "ejecutivo_gerente_2": "institucionales"},
+    "PASTRANA PERALTA MICHEL IVAN":      {"ejecutivo_comercial_id": "981890",   "ejecutivo_comercial_nombre": "PASTRANA PERALTA MICHEL IVAN",      "ejecutivo_gerente_2": "occidente"},
+    "RAMIREZ BENITEZ JORGE":             {"ejecutivo_comercial_id": "989175",   "ejecutivo_comercial_nombre": "RAMIREZ BENITEZ JORGE",             "ejecutivo_gerente_2": "oriente"},
+    "REYES TORRESCANO CARLOS MAURICIO":  {"ejecutivo_comercial_id": "975555",   "ejecutivo_comercial_nombre": "REYES TORRESCANO CARLOS MAURICIO",  "ejecutivo_gerente_2": "centro"},
+    "RICO SAN ELIAS FERNANDO JAVIER":    {"ejecutivo_comercial_id": "975055",   "ejecutivo_comercial_nombre": "RICO SAN ELIAS FERNANDO JAVIER",    "ejecutivo_gerente_2": "baja"},
+    "RIVAS MACIP ALBERTO CARLOS":        {"ejecutivo_comercial_id": "981887",   "ejecutivo_comercial_nombre": "RIVAS MACIP ALBERTO CARLOS",        "ejecutivo_gerente_2": "oriente"},
+    "SERVIN HERNANDEZ PABLO CESAR":      {"ejecutivo_comercial_id": "995088",   "ejecutivo_comercial_nombre": "SERVIN HERNANDEZ PABLO CESAR",      "ejecutivo_gerente_2": "centro"},
+    "TORRES ROSALES CARLOS CESAR":       {"ejecutivo_comercial_id": "998845",   "ejecutivo_comercial_nombre": "TORRES ROSALES CARLOS CESAR",       "ejecutivo_gerente_2": "centro"},
+    "Transportista":                     {"ejecutivo_comercial_id": "",         "ejecutivo_comercial_nombre": "Transportista",                     "ejecutivo_gerente_2": "Transportista"},
+    "Traspaso":                          {"ejecutivo_comercial_id": "",         "ejecutivo_comercial_nombre": "Traspaso",                          "ejecutivo_gerente_2": "Traspaso"},
+    "VALADEZ GONZALEZ RAUL":             {"ejecutivo_comercial_id": "977555",   "ejecutivo_comercial_nombre": "VALADEZ GONZALEZ RAUL",             "ejecutivo_gerente_2": "occidente"},
+    "VAZQUEZ FLORES JUAN FIDEL":         {"ejecutivo_comercial_id": "992881",   "ejecutivo_comercial_nombre": "VAZQUEZ FLORES JUAN FIDEL",         "ejecutivo_gerente_2": "centro"},
+    "YLLERA ORBEZO BRENDA SELENE":       {"ejecutivo_comercial_id": "979141",   "ejecutivo_comercial_nombre": "YLLERA ORBEZO BRENDA SELENE",       "ejecutivo_gerente_2": "baja"},
 }
 
 # ==============================================================================
